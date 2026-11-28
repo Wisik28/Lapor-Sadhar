@@ -1959,7 +1959,10 @@ export default function AdminDashboardPage() {
                       onClick={() => {
                         const targetId = selectedReport.idRaw;
                         handleCloseDetailModal();
-                        router.push(`/admin/ubah-status?id=${targetId}`);
+                        const query = new URLSearchParams({
+                          id: String(targetId),
+                        });
+                        router.push(`/admin/ubah-status?${query.toString()}`);
                       }}
                       disabled={transferLoading}
                       className="w-full sm:w-auto min-h-[44px] px-6 py-2.5 rounded-xl bg-[#7A0C0C] text-white text-sm font-semibold hover:bg-[#6e1010] transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
