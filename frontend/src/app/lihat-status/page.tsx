@@ -273,22 +273,22 @@ export default function LihatStatusPage() {
   const [filterStatus, setFilterStatus] = useState<(typeof STATUS_FILTERS)[number]>("Semua");
   const [filterKategori, setFilterKategori] = useState<(typeof KATEGORI_FILTERS)[number]>("Semua");
   const [laporanTerpilih, setLaporanTerpilih] = useState<number | null>(null);
-  const [isMobileDetailOpen, setIsMobileDetailOpen] = useState(false);
+  const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
 
   useEffect(() => {
-    if (!isMobileDetailOpen || activePhotoIndex !== null) return;
+    if (!isDetailOpen || activePhotoIndex !== null) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsMobileDetailOpen(false);
+        setIsDetailOpen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isMobileDetailOpen, activePhotoIndex]);
+  }, [isDetailOpen, activePhotoIndex]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setCurrentPage(1), 0);
@@ -525,7 +525,7 @@ export default function LihatStatusPage() {
             <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               {[
                 { label: "Total Laporan", value: statistik.total, icon: FileText, color: "text-slate-700", bg: "bg-slate-100" },
-                { label: "Sedang Ditangani", value: statistik.aktif, icon: Clock3, color: "text-amber-700", bg: "bg-amber-100" },
+                { label: "Proses", value: statistik.aktif, icon: Clock3, color: "text-amber-700", bg: "bg-amber-100" },
                 { label: "Selesai", value: statistik.selesai, icon: CheckCircle2, color: "text-emerald-700", bg: "bg-emerald-100" },
                 { label: "Ditolak", value: statistik.ditolak, icon: XCircle, color: "text-red-700", bg: "bg-red-100" },
               ].map((card) => {
@@ -542,7 +542,7 @@ export default function LihatStatusPage() {
               })}
             </section>
 
-            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[0.9fr_1.1fr]">
+            <div className="space-y-5">
               <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
                 <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -633,15 +633,13 @@ export default function LihatStatusPage() {
                       {paginatedLaporan.map((item) => {
                         const active = laporanTerpilih === item.id_laporan;
                         return (
-                          <button
+                          <article
                             key={item.id_laporan}
-                            type="button"
-                            onClick={() => {
-                              setActivePhotoIndex(null);
-                              setLaporanTerpilih(item.id_laporan);
-                              setIsMobileDetailOpen(true);
-                            }}
-                            className={`w-full rounded-xl border p-4 text-left transition cursor-pointer ${active ? "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 lg:border-[#7A0C0C] lg:bg-red-50/60 lg:ring-1 lg:ring-[#7A0C0C]/10" : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"}`}
+                            className={`rounded-xl border p-4 transition ${
+                              active
+                                ? "border-[#7A0C0C] bg-red-50/60 ring-1 ring-[#7A0C0C]/10"
+                                : "border-slate-200 bg-white"
+                            }`}
                           >
                             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                               <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${item.kategori_laporan === "Fasilitas" ? "bg-blue-50 text-blue-700" : "bg-green-50 text-green-700"}`}>{item.kategori_laporan}</span>
@@ -653,7 +651,22 @@ export default function LihatStatusPage() {
                               <span className="inline-flex items-center gap-1"><CalendarDays className="h-3.5 w-3.5" />{formatTanggal(item.tanggal_buat)}</span>
                             </div>
                             <p className="mt-2 text-[11px] font-semibold text-slate-400">ID Laporan: #{item.id_laporan}</p>
-                          </button>
+                            <div className="mt-3 flex justify-end border-t border-slate-100 pt-3">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActivePhotoIndex(null);
+                                  setLaporanTerpilih(item.id_laporan);
+                                  setIsDetailOpen(true);
+                                }}
+                                aria-label={`Detail laporan #${item.id_laporan}`}
+                                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#7A0C0C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#650909] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7A0C0C] cursor-pointer"
+                              >
+                                <Eye className="h-4 w-4" />
+                                Detail
+                              </button>
+                            </div>
+                          </article>
                         );
                       })}
                     </div>
@@ -725,31 +738,16 @@ export default function LihatStatusPage() {
                 )}
               </section>
 
-              <section className="hidden min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:block">
-                {!laporanAktif ? (
-                  <div className="flex min-h-64 flex-col items-center justify-center text-center">
-                    <Eye className="h-9 w-9 text-slate-300" />
-                    <p className="mt-3 text-sm font-semibold text-slate-600">Pilih laporan untuk melihat detail</p>
-                    <p className="mt-1 text-xs text-slate-400">Informasi status dan riwayat akan ditampilkan di sini.</p>
-                  </div>
-                ) : (
-                  <DetailLaporanContent
-                    laporanAktif={laporanAktif}
-                    fotoLaporanAktif={fotoLaporanAktif}
-                    onSelectPhoto={setActivePhotoIndex}
-                  />
-                )}
-              </section>
             </div>
           </div>
         </main>
       </div>
 
-      {/* Popup Detail Laporan untuk tampilan mobile/tablet (< lg) */}
+      {/* Popup detail digunakan pada semua ukuran layar agar daftar tetap ringkas. */}
       <AnimatePresence>
-        {isMobileDetailOpen && laporanAktif && (
+        {isDetailOpen && laporanAktif && (
           <motion.div
-            key="mobile-detail-backdrop"
+            key="report-detail-backdrop"
             role="dialog"
             aria-modal="true"
             aria-label={`Detail Laporan #${laporanAktif.id_laporan}`}
@@ -757,17 +755,17 @@ export default function LihatStatusPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            onClick={() => setIsMobileDetailOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 backdrop-blur-xs sm:p-6 lg:hidden"
+            onClick={() => setIsDetailOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2.5 backdrop-blur-xs sm:p-6"
           >
             <motion.div
-              key="mobile-detail-modal"
+              key="report-detail-modal"
               initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 320, damping: 28 }}
               onClick={(event) => event.stopPropagation()}
-              className="flex max-h-[90dvh] sm:max-h-[82dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl sm:rounded-3xl"
+              className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-2xl sm:max-h-[82dvh] sm:rounded-3xl"
             >
               {/* Header Popup Sticky */}
               <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-3.5 sm:px-5 sm:py-4 shrink-0">
@@ -781,7 +779,7 @@ export default function LihatStatusPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsMobileDetailOpen(false)}
+                  onClick={() => setIsDetailOpen(false)}
                   aria-label="Tutup detail laporan"
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
                 >
@@ -803,10 +801,10 @@ export default function LihatStatusPage() {
               <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-3 sm:px-5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsMobileDetailOpen(false)}
+                  onClick={() => setIsDetailOpen(false)}
                   className="w-full min-h-[42px] rounded-xl bg-[#7A0C0C] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#650909] cursor-pointer"
                 >
-                  Tutup Detail
+                  Tutup
                 </button>
               </div>
             </motion.div>

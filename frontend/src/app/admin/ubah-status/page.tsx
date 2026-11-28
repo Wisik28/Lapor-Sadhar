@@ -2,7 +2,13 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Layers, Lock, Trash2, UserCheck } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Layers,
+  Lock,
+  Trash2,
+} from "lucide-react";
 import AdminNavbar from "@/components/AdminNavbar";
 import {
   DeleteRejectedReportModal,
@@ -11,6 +17,12 @@ import {
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
 import { adminLaporanApi } from "@/lib/api";
+import {
+  loadSeenReportIds,
+  mergeSeenReportIds,
+  persistSeenReportId,
+  resolveAdminSeenKey,
+} from "@/lib/adminSeenReports";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import { getCurrentAuthUser } from "@/lib/auth";
 import {
@@ -126,15 +138,6 @@ function getTanggalLaporan(value?: string): Date | null {
   return Number.isNaN(tanggal.getTime()) ? null : tanggal;
 }
 
-function getKategoriFilter(kategori?: string): string {
-  const nilai = (kategori ?? "").trim().toLowerCase();
-
-  if (nilai.includes("kebersihan")) return "Kebersihan";
-  if (nilai.includes("fasilitas")) return "Fasilitas";
-
-  return "Lainnya";
-}
-
 function normalizeStatus(value?: string): StatusValue {
   const status = (value ?? "Terkirim").trim().toLowerCase();
 
@@ -244,6 +247,9 @@ function UbahStatusLaporanContent() {
     useState<Laporan | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState<number | null>(null);
   const [deletedReportId, setDeletedReportId] = useState<number | null>(null);
+  const [loadedRequestedReportId, setLoadedRequestedReportId] = useState<
+    number | null
+  >(null);
 
   useEffect(() => {
     if (isRestrictedRole) {
@@ -258,10 +264,16 @@ function UbahStatusLaporanContent() {
   const [adminRole] = useState(
     () => authUser?.jabatan_label || authUser?.jabatan || "Administrator"
   );
+  const adminSeenKey = useMemo(() => resolveAdminSeenKey(authUser), [authUser]);
+  const [seenReportIds, setSeenReportIds] = useState<Set<number>>(
+    () => new Set()
+  );
 
   const [pencarian, setPencarian] = useState("");
   const [filterStatus, setFilterStatus] = useState("Semua");
-  const [filterKategori, setFilterKategori] = useState("Semua");
+  const [filterBaca, setFilterBaca] = useState<
+    "Semua" | "Sudah Dibaca" | "Belum Dibaca"
+  >("Semua");
   const [filterBulan, setFilterBulan] = useState("Semua");
   const [filterTahun, setFilterTahun] = useState("Semua");
 
@@ -274,6 +286,42 @@ function UbahStatusLaporanContent() {
   const [sukses, setSukses] = useState("");
   const [deleteTarget, setDeleteTarget] =
     useState<DeleteRejectedReportTarget | null>(null);
+
+  useEffect(() => {
+    let aktif = true;
+    Promise.resolve().then(() => {
+      if (aktif) {
+        setSeenReportIds(loadSeenReportIds(adminSeenKey));
+      }
+    });
+
+    adminLaporanApi
+      .getSeenReportIds()
+      .then((serverIds) => {
+        if (aktif && serverIds.length > 0) {
+          setSeenReportIds((prev) =>
+            mergeSeenReportIds(adminSeenKey, serverIds, prev)
+          );
+        }
+      })
+      .catch(() => {
+        // Cache lokal tetap digunakan saat server tidak dapat dijangkau.
+      });
+
+    return () => {
+      aktif = false;
+    };
+  }, [adminSeenKey]);
+
+  const tandaiLaporanDibaca = useCallback(
+    (reportId: number) => {
+      setSeenReportIds((prev) =>
+        persistSeenReportId(adminSeenKey, reportId, prev)
+      );
+      void adminLaporanApi.markReportSeen(reportId).catch(() => {});
+    },
+    [adminSeenKey]
+  );
 
   const checkCanEditStatus = useCallback(
     (item: Laporan): boolean => canAdminManageLaporan(authUser, item),
@@ -310,12 +358,15 @@ function UbahStatusLaporanContent() {
       let nextSelected: Laporan | null = null;
       if (requestedReportId !== null) {
         nextSelected =
-          daftar.find((item) => item.id_laporan === requestedReportId) ?? null;
+          daftar.find((item) => Number(item.id_laporan) === requestedReportId) ??
+          null;
         setLaporanTerpilih(nextSelected);
         if (!nextSelected) {
           setError(
             `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
           );
+        } else {
+          tandaiLaporanDibaca(nextSelected.id_laporan);
         }
       } else {
         setLaporanTerpilih((sebelumnya) => {
@@ -347,7 +398,7 @@ function UbahStatusLaporanContent() {
     } finally {
       setLoading(false);
     }
-  }, [requestedReportId]);
+  }, [requestedReportId, tandaiLaporanDibaca]);
 
   useEffect(() => {
     if (isRestrictedRole) return;
@@ -383,13 +434,16 @@ function UbahStatusLaporanContent() {
 
         if (requestedReportId !== null) {
           const matched =
-            daftar.find((item) => item.id_laporan === requestedReportId) ?? null;
+            daftar.find(
+              (item) => Number(item.id_laporan) === requestedReportId
+            ) ?? null;
           setLaporanTerpilih(matched);
           if (matched) {
             setStatusBaru(
               normalizeStatus(matched.status_terkini ?? matched.status_laporan)
             );
             setPesanTanggapan(matched.pesan_tanggapan ?? "");
+            tandaiLaporanDibaca(matched.id_laporan);
           } else {
             setError(
               `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
@@ -417,7 +471,12 @@ function UbahStatusLaporanContent() {
           )
         );
       } finally {
-        if (aktif) setLoading(false);
+        if (aktif) {
+          setLoading(false);
+          if (requestedReportId !== null) {
+            setLoadedRequestedReportId(requestedReportId);
+          }
+        }
       }
     };
 
@@ -441,15 +500,22 @@ function UbahStatusLaporanContent() {
         handleNotificationRefresh
       );
     };
-  }, [isRestrictedRole, requestedReportId, muatLaporan]);
+  }, [
+    isRestrictedRole,
+    requestedReportId,
+    muatLaporan,
+    tandaiLaporanDibaca,
+  ]);
 
   const daftarTahun = useMemo(() => {
-    const tahun = laporan
+    const tahunLaporan = laporan
       .map((item) => getTanggalLaporan(item.tanggal_buat))
       .filter((tanggal): tanggal is Date => tanggal !== null)
       .map((tanggal) => tanggal.getFullYear());
 
-    return Array.from(new Set(tahun)).sort((a, b) => b - a);
+    return Array.from(
+      new Set([...tahunLaporan, new Date().getFullYear()])
+    ).sort((a, b) => b - a);
   }, [laporan]);
 
   const laporanTersaring = useMemo(() => {
@@ -464,11 +530,11 @@ function UbahStatusLaporanContent() {
         filterStatus === "Semua" ||
         status === normalizeStatus(filterStatus);
 
-      const kategori = getKategoriFilter(item.kategori_laporan);
-
-      const cocokKategori =
-        filterKategori === "Semua" ||
-        kategori === filterKategori;
+      const isUnread =
+        status === "Terkirim" && !seenReportIds.has(item.id_laporan);
+      const cocokBaca =
+        filterBaca === "Semua" ||
+        (filterBaca === "Belum Dibaca" ? isUnread : !isUnread);
 
       const tanggalLaporan = getTanggalLaporan(item.tanggal_buat);
 
@@ -497,7 +563,7 @@ function UbahStatusLaporanContent() {
 
       return (
         cocokStatus &&
-        cocokKategori &&
+        cocokBaca &&
         cocokBulan &&
         cocokTahun &&
         cocokPencarian
@@ -507,9 +573,10 @@ function UbahStatusLaporanContent() {
     laporan,
     pencarian,
     filterStatus,
-    filterKategori,
+    filterBaca,
     filterBulan,
     filterTahun,
+    seenReportIds,
   ]);
 
   const statistik = useMemo(() => {
@@ -600,25 +667,10 @@ function UbahStatusLaporanContent() {
     await muatLaporan();
   }
 
-  function pilihLaporan(item: Laporan) {
-    setLaporanTerpilih(item);
-    setActivePhotoIndex(null);
-
-    setStatusBaru(
-      normalizeStatus(
-        item.status_terkini ?? item.status_laporan
-      )
-    );
-
-    setPesanTanggapan(item.pesan_tanggapan ?? "");
-    setError("");
-    setSukses("");
-  }
-
   function resetFilter() {
     setPencarian("");
     setFilterStatus("Semua");
-    setFilterKategori("Semua");
+    setFilterBaca("Semua");
     setFilterBulan("Semua");
     setFilterTahun("Semua");
   }
@@ -728,126 +780,156 @@ function UbahStatusLaporanContent() {
         </section>
         )}
 
-        <section
-          className={
-            isDirectReportMode
-              ? "space-y-6"
-              : "grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
-          }
-        >
+        <section className="space-y-6">
           {!isDirectReportMode && (
-          <div className="space-y-4 lg:col-span-5">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-              <h2 className="font-bold text-slate-900">Daftar Laporan</h2>
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs sm:p-5">
+              <h2 className="font-bold text-slate-900">Filter Laporan</h2>
 
-              <div className="mt-4 space-y-3">
-                <input
-                  type="search"
-                  value={pencarian}
-                  onChange={(event) => setPencarian(event.target.value)}
-                  placeholder="Cari nama, NIM/NIP, kategori, lokasi..."
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
-                />
-
-                <select
-                  value={filterStatus}
-                  onChange={(event) => setFilterStatus(event.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#7A0C0C]"
-                >
-                  <option value="Semua">Semua Status</option>
-                  {STATUS_LIST.map((status) => (
-                    <option key={status} value={status}>
-                      {STATUS_LABEL[status]}
-                    </option>
-                  ))}
-                </select>
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div className="sm:col-span-2 lg:col-span-2">
+                  <label
+                    htmlFor="pencarianLaporan"
+                    className="mb-1.5 block text-sm font-medium text-slate-700"
+                  >
+                    Cari Laporan
+                  </label>
+                  <input
+                    id="pencarianLaporan"
+                    type="search"
+                    value={pencarian}
+                    onChange={(event) => setPencarian(event.target.value)}
+                    placeholder="Nama, NIM/NIP, kategori, atau lokasi"
+                    aria-label="Cari laporan"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
+                  />
+                </div>
 
                 <div>
                   <label
-                    htmlFor="filterKategori"
+                    htmlFor="filterStatus"
                     className="mb-1.5 block text-sm font-medium text-slate-700"
                   >
-                    Kategori Laporan
+                    Status Laporan
                   </label>
                   <select
-                    id="filterKategori"
-                    value={filterKategori}
-                    onChange={(event) => setFilterKategori(event.target.value)}
-                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
+                    id="filterStatus"
+                    value={filterStatus}
+                    onChange={(event) => setFilterStatus(event.target.value)}
+                    aria-label="Filter status laporan"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#7A0C0C]"
                   >
-                    <option value="Semua">Semua Kategori</option>
-                    <option value="Kebersihan">Kebersihan</option>
-                    <option value="Fasilitas">Fasilitas</option>
+                    <option value="Semua">Semua Status</option>
+                    {STATUS_LIST.map((status) => (
+                      <option key={status} value={status}>
+                        {STATUS_LABEL[status]}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label
-                      htmlFor="filterBulan"
-                      className="mb-1.5 block text-sm font-medium text-slate-700"
-                    >
-                      Periode Bulan
-                    </label>
-                    <select
-                      id="filterBulan"
-                      value={filterBulan}
-                      onChange={(event) => setFilterBulan(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
-                    >
-                      <option value="Semua">Semua Bulan</option>
-                      {BULAN_LIST.map((bulan) => (
-                        <option key={bulan.value} value={bulan.value}>
-                          {bulan.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="filterTahun"
-                      className="mb-1.5 block text-sm font-medium text-slate-700"
-                    >
-                      Periode Tahun
-                    </label>
-                    <select
-                      id="filterTahun"
-                      value={filterTahun}
-                      onChange={(event) => setFilterTahun(event.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
-                    >
-                      <option value="Semua">Semua Tahun</option>
-                      {daftarTahun.map((tahun) => (
-                        <option key={tahun} value={String(tahun)}>
-                          {tahun}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                  <p className="text-xs text-slate-500">
-                    Menampilkan{" "}
-                    <span className="font-semibold text-slate-700">
-                      {laporanTersaring.length}
-                    </span>{" "}
-                    dari {laporan.length} laporan
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={resetFilter}
-                    className="rounded-lg px-3 py-2 text-xs font-semibold text-[#7A0C0C] transition hover:bg-[#7A0C0C]/10"
+                <div>
+                  <label
+                    htmlFor="filterBaca"
+                    className="mb-1.5 block text-sm font-medium text-slate-700"
                   >
-                    Reset Filter
-                  </button>
+                    Status Baca
+                  </label>
+                  <select
+                    id="filterBaca"
+                    value={filterBaca}
+                    onChange={(event) =>
+                      setFilterBaca(
+                        event.target.value as
+                          | "Semua"
+                          | "Sudah Dibaca"
+                          | "Belum Dibaca"
+                      )
+                    }
+                    aria-label="Filter berdasarkan status baca laporan"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
+                  >
+                    <option value="Semua">Semua Laporan</option>
+                    <option value="Belum Dibaca">Belum Dibaca</option>
+                    <option value="Sudah Dibaca">Sudah Dibaca</option>
+                  </select>
                 </div>
+
+                <div>
+                  <label
+                    htmlFor="filterBulan"
+                    className="mb-1.5 block text-sm font-medium text-slate-700"
+                  >
+                    Periode Bulan
+                  </label>
+                  <select
+                    id="filterBulan"
+                    value={filterBulan}
+                    onChange={(event) => setFilterBulan(event.target.value)}
+                    aria-label="Filter periode bulan"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
+                  >
+                    <option value="Semua">Semua Bulan</option>
+                    {BULAN_LIST.map((bulan) => (
+                      <option key={bulan.value} value={bulan.value}>
+                        {bulan.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="filterTahun"
+                    className="mb-1.5 block text-sm font-medium text-slate-700"
+                  >
+                    Periode Tahun
+                  </label>
+                  <select
+                    id="filterTahun"
+                    value={filterTahun}
+                    onChange={(event) => setFilterTahun(event.target.value)}
+                    aria-label="Filter periode tahun"
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-[#7A0C0C] focus:ring-1 focus:ring-[#7A0C0C]/10"
+                  >
+                    <option value="Semua">Semua Tahun</option>
+                    {daftarTahun.map((tahun) => (
+                      <option key={tahun} value={String(tahun)}>
+                        {tahun}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                <p className="text-xs text-slate-500">
+                  Menampilkan{" "}
+                  <span className="font-semibold text-slate-700">
+                    {laporanTersaring.length}
+                  </span>{" "}
+                  dari {laporan.length} laporan
+                </p>
+
+                <button
+                  type="button"
+                  onClick={resetFilter}
+                  className="rounded-lg px-3 py-2 text-xs font-semibold text-[#7A0C0C] transition hover:bg-[#7A0C0C]/10"
+                >
+                  Reset Filter
+                </button>
               </div>
             </div>
 
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Daftar Laporan
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pilih tindak lanjuti untuk melihat detail dan mengubah status.
+                </p>
+              </div>
               {loading && laporan.length === 0 ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                   Memuat data laporan...
@@ -858,7 +940,7 @@ function UbahStatusLaporanContent() {
                     Tidak ada laporan
                   </p>
                   <p className="mt-1 text-sm text-slate-500">
-                    Coba ubah kata kunci, status, kategori, atau periode laporan.
+                    Coba ubah kata kunci, status baca, status, atau periode laporan.
                   </p>
                 </div>
               ) : (
@@ -866,19 +948,16 @@ function UbahStatusLaporanContent() {
                   const status = normalizeStatus(
                     item.status_terkini ?? item.status_laporan
                   );
-                  const aktif =
-                    laporanTerpilih?.id_laporan === item.id_laporan;
-                  const canEdit = checkCanEditStatus(item);
+                  const isUnread =
+                    status === "Terkirim" && !seenReportIds.has(item.id_laporan);
 
                   return (
-                    <button
+                    <article
                       key={item.id_laporan}
-                      type="button"
-                      onClick={() => pilihLaporan(item)}
-                      className={`w-full rounded-2xl border bg-white p-4 text-left shadow-2xs transition hover:border-[#7A0C0C]/40 hover:shadow-md ${
-                        aktif
-                          ? "border-[#7A0C0C] ring-2 ring-[#7A0C0C]/15"
-                          : "border-slate-200"
+                      className={`rounded-2xl border p-4 shadow-2xs sm:p-5 ${
+                        isUnread
+                          ? "border-blue-200 bg-blue-50/35"
+                          : "border-slate-200 bg-white"
                       }`}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -887,6 +966,18 @@ function UbahStatusLaporanContent() {
                             <p className="text-xs font-semibold text-[#7A0C0C]">
                               LAPORAN #{item.id_laporan}
                             </p>
+                            {isUnread && (
+                              <span
+                                title="Laporan belum dibaca"
+                                className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700"
+                              >
+                                <span className="relative flex h-2 w-2 shrink-0">
+                                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                                  <span className="relative inline-flex h-2 w-2 rounded-full bg-blue-600" />
+                                </span>
+                                Belum Dibaca
+                              </span>
+                            )}
                             {(item.group_member_count ?? 1) > 1 && (
                               <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-[#7A0C0C] border border-red-200">
                                 <Layers className="w-3 h-3 shrink-0" />
@@ -919,17 +1010,31 @@ function UbahStatusLaporanContent() {
                           <span>{formatTanggal(item.tanggal_buat)}</span>
                         </div>
 
-                        {canEdit ? (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                            <UserCheck className="w-3 h-3 shrink-0" /> Bisa Diubah
-                          </span>
-                        ) : (
+                        {!checkCanEditStatus(item) && (
                           <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
                             <Lock className="w-3 h-3 shrink-0" /> Lihat Saja
                           </span>
                         )}
                       </div>
-                    </button>
+
+                      <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const query = new URLSearchParams({
+                              id: String(item.id_laporan),
+                            });
+                            router.push(
+                              `/admin/ubah-status?${query.toString()}`
+                            );
+                          }}
+                          className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#7A0C0C] px-4 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#600909] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7A0C0C]"
+                        >
+                          Tindak Lanjuti
+                          <ArrowRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </article>
                   );
                 })
               )}
@@ -937,13 +1042,13 @@ function UbahStatusLaporanContent() {
           </div>
           )}
 
-          <div
-            className={`space-y-6 ${
-              isDirectReportMode ? "" : "lg:col-span-7"
-            }`}
-          >
-            {!laporanTerpilih ? (
-              isDirectReportMode && loading ? (
+          {isDirectReportMode && (
+          <div className="space-y-6">
+            {!laporanTerpilih ||
+            (isDirectReportMode &&
+              laporanTerpilih.id_laporan !== requestedReportId) ? (
+              isDirectReportMode &&
+              (loading || loadedRequestedReportId !== requestedReportId) ? (
                 <div className="flex min-h-60 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
                   <div className="w-8 h-8 border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C] rounded-full animate-spin" />
                   <p className="mt-3 text-sm font-semibold text-slate-600">
@@ -1405,6 +1510,7 @@ function UbahStatusLaporanContent() {
               </>
             )}
           </div>
+          )}
         </section>
       </main>
 
