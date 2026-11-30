@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import {
@@ -74,6 +74,7 @@ interface LaporanItem {
   lokasi_kampus?: string | null;
   lokasi: string;
   foto?: string | string[] | null;
+  has_foto?: boolean;
   pesan_tanggapan?: string | null;
   status_terkini: string;
   status_laporan?: string;
@@ -275,6 +276,10 @@ export default function AdminRiwayatLaporanPage() {
   const [deleteTarget, setDeleteTarget] =
     useState<DeleteRejectedReportTarget | null>(null);
   const [pageSuccess, setPageSuccess] = useState("");
+  const photoCacheRef = useRef<
+    Record<number, { foto: string | string[] | null; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
 
   const selectedFotoList = useMemo(() => {
     if (!selectedDetail) return [];
@@ -282,6 +287,67 @@ export default function AdminRiwayatLaporanPage() {
       .map(resolveFotoUrl)
       .filter((url) => url.length > 0);
   }, [selectedDetail]);
+
+  const ensureDetailFotoLoaded = useCallback(async (item: LaporanItem) => {
+    if (item.foto != null || !item.has_foto) {
+      return;
+    }
+
+    const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+    const cached = photoCacheRef.current[item.id_laporan];
+    if (cached && cached.updatedKey === updatedKey) {
+      setLaporanList((prev) =>
+        prev.map((row) =>
+          row.id_laporan === item.id_laporan
+            ? { ...row, foto: cached.foto }
+            : row
+        )
+      );
+      setSelectedDetail((prev) =>
+        prev && prev.id_laporan === item.id_laporan
+          ? { ...prev, foto: cached.foto }
+          : prev
+      );
+      return;
+    }
+
+    setLoadingFotoId(item.id_laporan);
+    try {
+      const detail = await adminLaporanApi.getById(item.id_laporan);
+      if (detail) {
+        const loadedFoto = detail.foto ?? null;
+        photoCacheRef.current[item.id_laporan] = {
+          foto: loadedFoto,
+          updatedKey,
+        };
+        setLaporanList((prev) =>
+          prev.map((row) =>
+            row.id_laporan === item.id_laporan
+              ? { ...row, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+              : row
+          )
+        );
+        setSelectedDetail((prev) =>
+          prev && prev.id_laporan === item.id_laporan
+            ? { ...prev, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+            : prev
+        );
+      }
+    } catch {
+      // Tetap tampilkan detail laporan tanpa memblokir modal jika foto gagal diambil
+    } finally {
+      setLoadingFotoId((current) =>
+        current === item.id_laporan ? null : current
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedDetail || selectedDetail.foto != null || !selectedDetail.has_foto) {
+      return;
+    }
+    void ensureDetailFotoLoaded(selectedDetail);
+  }, [selectedDetail, ensureDetailFotoLoaded]);
 
   const checkCanEditStatus = useCallback(
     (laporan: LaporanItem): boolean => canAdminManageLaporan(authUser, laporan),
@@ -294,7 +360,7 @@ export default function AdminRiwayatLaporanPage() {
       setFetchError("");
     }
     try {
-      const res = await adminLaporanApi.getAll();
+      const res = await adminLaporanApi.getAll({ include_foto: false });
       const data = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -304,15 +370,36 @@ export default function AdminRiwayatLaporanPage() {
             : [];
 
       const normalizedData: LaporanItem[] = (data as LaporanItem[])
-        .map((item) => ({
-          ...item,
-          status_terkini: normalizeStatus(
-            item.status_terkini ?? item.status_laporan
-          ),
-          riwayat_status: Array.isArray(item.riwayat_status)
-            ? item.riwayat_status
-            : [],
-        }))
+        .map((item) => {
+          const updatedKey = String(
+            item.tanggal_rubah ?? item.tanggal_buat ?? ""
+          );
+          let resolvedFoto = item.foto;
+          if (resolvedFoto != null) {
+            photoCacheRef.current[item.id_laporan] = {
+              foto: resolvedFoto,
+              updatedKey,
+            };
+          } else {
+            const cached = photoCacheRef.current[item.id_laporan];
+            if (cached && cached.updatedKey === updatedKey) {
+              resolvedFoto = cached.foto;
+            } else if (cached && cached.updatedKey !== updatedKey) {
+              delete photoCacheRef.current[item.id_laporan];
+            }
+          }
+
+          return {
+            ...item,
+            foto: resolvedFoto,
+            status_terkini: normalizeStatus(
+              item.status_terkini ?? item.status_laporan
+            ),
+            riwayat_status: Array.isArray(item.riwayat_status)
+              ? item.riwayat_status
+              : [],
+          };
+        })
         .sort((a, b) => b.id_laporan - a.id_laporan);
 
       setLaporanList(normalizedData);
@@ -858,6 +945,7 @@ export default function AdminRiwayatLaporanPage() {
                                   setPesanTanggapan(lap.pesan_tanggapan || "");
                                   setModalError("");
                                   setModalSuccess("");
+                                  void ensureDetailFotoLoaded(lap);
                                 }}
                                 className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                               >
@@ -1174,7 +1262,13 @@ export default function AdminRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                {selectedFotoList.length > 0 ? (
+                {loadingFotoId === selectedDetail.id_laporan &&
+                selectedFotoList.length === 0 ? (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-xs flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                    <span>Memuat foto bukti pendukung...</span>
+                  </div>
+                ) : selectedFotoList.length > 0 ? (
                   <div
                     className={`grid gap-3 ${
                       selectedFotoList.length > 1

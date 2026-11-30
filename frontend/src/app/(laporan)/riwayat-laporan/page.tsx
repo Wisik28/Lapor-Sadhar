@@ -175,6 +175,131 @@ export default function UserRiwayatLaporanPage() {
   }, [selectedDetail]);
 
   const lastEtagRef = useRef<string | null>(null);
+  const photoCacheRef = useRef<
+    Record<number, { foto: string | string[] | null; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
+  const [loadingRowFotoId, setLoadingRowFotoId] = useState<number | null>(null);
+
+  const ensureDetailFotoLoaded = useCallback(
+    async (item: LaporanItem): Promise<string | string[] | null> => {
+      if (item.foto != null) {
+        return item.foto;
+      }
+      if (!item.has_foto) {
+        return null;
+      }
+
+      const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+      const cached = photoCacheRef.current[item.id_laporan];
+      if (cached && cached.updatedKey === updatedKey) {
+        setLaporanList((prev) =>
+          prev.map((row) =>
+            row.id_laporan === item.id_laporan
+              ? { ...row, foto: cached.foto }
+              : row
+          )
+        );
+        setSelectedDetail((prev) =>
+          prev && prev.id_laporan === item.id_laporan
+            ? { ...prev, foto: cached.foto }
+            : prev
+        );
+        return cached.foto;
+      }
+
+      setLoadingFotoId(item.id_laporan);
+      try {
+        const res = await laporanApi.getById(item.id_laporan);
+        if (res.status === "success" && res.data) {
+          const loadedFoto = (res.data as LaporanItem).foto ?? null;
+          photoCacheRef.current[item.id_laporan] = {
+            foto: loadedFoto,
+            updatedKey,
+          };
+          setLaporanList((prev) =>
+            prev.map((row) =>
+              row.id_laporan === item.id_laporan
+                ? { ...row, foto: loadedFoto }
+                : row
+            )
+          );
+          setSelectedDetail((prev) =>
+            prev && prev.id_laporan === item.id_laporan
+              ? { ...prev, foto: loadedFoto }
+              : prev
+          );
+          return loadedFoto;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        setLoadingFotoId((current) =>
+          current === item.id_laporan ? null : current
+        );
+      }
+    },
+    []
+  );
+
+  const handleOpenDetail = useCallback(
+    (lap: LaporanItem) => {
+      setSelectedDetail(lap);
+      void ensureDetailFotoLoaded(lap);
+    },
+    [ensureDetailFotoLoaded]
+  );
+
+  const handleOpenRowFoto = useCallback(
+    async (lap: LaporanItem) => {
+      const existingFotos = getFotoList(
+        lap.foto as string | string[] | null | undefined
+      )
+        .map(resolveFotoUrl)
+        .filter((url) => url.length > 0);
+
+      if (existingFotos.length === 1) {
+        setPreviewGallery({ images: existingFotos, index: 0 });
+        return;
+      }
+      if (existingFotos.length > 1) {
+        setSelectedDetail(lap);
+        return;
+      }
+      if (!lap.has_foto) {
+        return;
+      }
+
+      setLoadingRowFotoId(lap.id_laporan);
+      try {
+        const loadedFoto = await ensureDetailFotoLoaded(lap);
+        const resolvedFotos = getFotoList(
+          loadedFoto as string | string[] | null | undefined
+        )
+          .map(resolveFotoUrl)
+          .filter((url) => url.length > 0);
+
+        if (resolvedFotos.length === 1) {
+          setPreviewGallery({ images: resolvedFotos, index: 0 });
+        } else {
+          setSelectedDetail({ ...lap, foto: loadedFoto });
+        }
+      } finally {
+        setLoadingRowFotoId((current) =>
+          current === lap.id_laporan ? null : current
+        );
+      }
+    },
+    [ensureDetailFotoLoaded]
+  );
+
+  useEffect(() => {
+    if (!selectedDetail || selectedDetail.foto != null || !selectedDetail.has_foto) {
+      return;
+    }
+    void ensureDetailFotoLoaded(selectedDetail);
+  }, [selectedDetail, ensureDetailFotoLoaded]);
 
   // ── Ambil Data Backend (mendukung silent ETag polling agar sinkronisasi status tampil real-time) ──
   const fetchLaporan = useCallback(async (silent = false, bypassEtag = false) => {
@@ -196,6 +321,7 @@ export default function UserRiwayatLaporanPage() {
       }
 
       const res = await laporanApi.getAll(nim, {
+        include_foto: false,
         ifNoneMatch: silent && !bypassEtag ? lastEtagRef.current : undefined,
       });
 
@@ -211,9 +337,28 @@ export default function UserRiwayatLaporanPage() {
       }
 
       if (res.status === "success" && Array.isArray(res.data)) {
-        const sortedData = (res.data as LaporanItem[]).sort(
-          (a, b) => b.id_laporan - a.id_laporan
-        );
+        const sortedData = (res.data as LaporanItem[])
+          .map((item) => {
+            const updatedKey = String(
+              item.tanggal_rubah ?? item.tanggal_buat ?? ""
+            );
+            const cached = photoCacheRef.current[item.id_laporan];
+            if (item.foto != null) {
+              photoCacheRef.current[item.id_laporan] = {
+                foto: item.foto,
+                updatedKey,
+              };
+              return item;
+            }
+            if (cached && cached.updatedKey === updatedKey) {
+              return { ...item, foto: cached.foto };
+            }
+            if (cached && cached.updatedKey !== updatedKey) {
+              delete photoCacheRef.current[item.id_laporan];
+            }
+            return item;
+          })
+          .sort((a, b) => b.id_laporan - a.id_laporan);
         setLaporanList(sortedData);
         setSelectedDetail((prev) => {
           if (!prev) return null;
@@ -267,25 +412,59 @@ export default function UserRiwayatLaporanPage() {
   useEffect(() => {
     if (authLoading || !nim) return;
 
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") {
-        void fetchLaporan(true);
+    let intervalId: number | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
       }
     };
 
-    const intervalId = window.setInterval(refreshIfVisible, 15000);
+    const startPolling = () => {
+      if (document.visibilityState !== "visible") return;
+      stopPolling();
+      intervalId = window.setInterval(() => {
+        if (document.visibilityState !== "visible") {
+          stopPolling();
+          return;
+        }
+        void fetchLaporan(true);
+      }, 15000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true);
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true);
+        startPolling();
+      }
+    };
+
     const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
       if (reason === "read_updated") return;
-      void fetchLaporan(true, true);
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true, true);
+      }
     });
-    window.addEventListener("focus", refreshIfVisible);
-    document.addEventListener("visibilitychange", refreshIfVisible);
+
+    startPolling();
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      window.clearInterval(intervalId);
+      stopPolling();
       unsubscribeSync();
-      window.removeEventListener("focus", refreshIfVisible);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [authLoading, nim, fetchLaporan]);
 
@@ -696,11 +875,11 @@ export default function UserRiwayatLaporanPage() {
                             key={`mobile-${lap.id_laporan}`}
                             role="button"
                             tabIndex={0}
-                            onClick={() => setSelectedDetail(lap)}
+                            onClick={() => handleOpenDetail(lap)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
-                                setSelectedDetail(lap);
+                                handleOpenDetail(lap);
                               }
                             }}
                             className="active:bg-red-50/60 hover:bg-slate-50/90 transition-colors cursor-pointer"
@@ -830,20 +1009,21 @@ export default function UserRiwayatLaporanPage() {
                               {renderStatusBadge(lap.status_terkini)}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap text-xs text-slate-500">
-                              {firstFotoUrl ? (
+                              {firstFotoUrl || Boolean(lap.has_foto) ? (
                                 <button
                                   type="button"
+                                  disabled={loadingRowFotoId === lap.id_laporan}
                                   onClick={() => {
-                                    if (rowFotos.length === 1) {
-                                      setPreviewGallery({ images: rowFotos, index: 0 });
-                                    } else {
-                                      setSelectedDetail(lap);
-                                    }
+                                    void handleOpenRowFoto(lap);
                                   }}
                                   title="Klik untuk melihat foto"
-                                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-red-50 hover:text-[#7A0C0C] hover:border-red-200 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-red-50 hover:text-[#7A0C0C] hover:border-red-200 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60"
                                 >
-                                  <Paperclip className="w-3 h-3 shrink-0" />
+                                  {loadingRowFotoId === lap.id_laporan ? (
+                                    <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3 shrink-0" />
+                                  )}
                                   <span>
                                     {rowFotos.length > 1
                                       ? `Foto (${rowFotos.length})`
@@ -863,7 +1043,7 @@ export default function UserRiwayatLaporanPage() {
                             </td>
                             <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                               <button
-                                onClick={() => setSelectedDetail(lap)}
+                                onClick={() => handleOpenDetail(lap)}
                                 className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <span>Detail</span>
@@ -1021,7 +1201,13 @@ export default function UserRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                {selectedFotoList.length > 0 ? (
+                {loadingFotoId === selectedDetail.id_laporan &&
+                selectedFotoList.length === 0 ? (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-xs flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                    <span>Memuat foto pendukung...</span>
+                  </div>
+                ) : selectedFotoList.length > 0 ? (
                   <div
                     className={`grid gap-3 ${
                       selectedFotoList.length > 1

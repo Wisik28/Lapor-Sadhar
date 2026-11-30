@@ -428,7 +428,49 @@ function UbahStatusLaporanContent() {
     setError("");
 
     try {
-      const response = await adminLaporanApi.getAll();
+      if (requestedReportId !== null) {
+        try {
+          const detail = await adminLaporanApi.getById(requestedReportId);
+          if (!detail) {
+            setLaporanTerpilih(null);
+            setError(
+              `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
+            );
+            return;
+          }
+
+          const normalized: Laporan = {
+            ...(detail as unknown as Laporan),
+            status_terkini: normalizeStatus(
+              detail.status_terkini ?? (detail as unknown as Laporan).status_laporan
+            ),
+            riwayat_status: Array.isArray((detail as unknown as Laporan).riwayat_status)
+              ? ((detail as unknown as Laporan).riwayat_status ?? [])
+              : [],
+          };
+
+          setLaporan([normalized]);
+          setLaporanTerpilih(normalized);
+          setStatusBaru(
+            normalizeStatus(normalized.status_terkini ?? normalized.status_laporan)
+          );
+          setPesanTanggapan(normalized.pesan_tanggapan ?? "");
+          tandaiLaporanDibaca(normalized.id_laporan);
+          return;
+        } catch (err) {
+          const status = (err as Error & { status?: number })?.status;
+          if (status === 403 || status === 404) {
+            setLaporanTerpilih(null);
+            setError(
+              `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
+            );
+            return;
+          }
+          throw err;
+        }
+      }
+
+      const response = await adminLaporanApi.getAll({ include_foto: false });
 
       const data = Array.isArray(response)
         ? response
@@ -451,36 +493,23 @@ function UbahStatusLaporanContent() {
       setLaporan(daftar);
 
       let nextSelected: Laporan | null = null;
-      if (requestedReportId !== null) {
-        nextSelected =
-          daftar.find((item) => Number(item.id_laporan) === requestedReportId) ??
-          null;
-        setLaporanTerpilih(nextSelected);
-        if (!nextSelected) {
-          setError(
-            `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
-          );
-        } else {
-          tandaiLaporanDibaca(nextSelected.id_laporan);
-        }
-      } else {
-        setLaporanTerpilih((sebelumnya) => {
-          if (!sebelumnya) return null;
+      setLaporanTerpilih((sebelumnya) => {
+        if (!sebelumnya) return null;
 
-          nextSelected =
-            daftar.find((item) => item.id_laporan === sebelumnya.id_laporan) ??
-            null;
-          return nextSelected;
-        });
-      }
+        nextSelected =
+          daftar.find((item) => item.id_laporan === sebelumnya.id_laporan) ??
+          null;
+        return nextSelected;
+      });
 
       if (nextSelected) {
         setStatusBaru(
           normalizeStatus(
-            nextSelected.status_terkini ?? nextSelected.status_laporan
+            (nextSelected as Laporan).status_terkini ??
+              (nextSelected as Laporan).status_laporan
           )
         );
-        setPesanTanggapan(nextSelected.pesan_tanggapan ?? "");
+        setPesanTanggapan((nextSelected as Laporan).pesan_tanggapan ?? "");
       }
     } catch (err) {
       setError(
@@ -503,7 +532,52 @@ function UbahStatusLaporanContent() {
       setError("");
 
       try {
-        const response = await adminLaporanApi.getAll();
+        if (requestedReportId !== null) {
+          try {
+            const detail = await adminLaporanApi.getById(requestedReportId);
+            if (!aktif) return;
+
+            if (!detail) {
+              setLaporanTerpilih(null);
+              setError(
+                `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
+              );
+              return;
+            }
+
+            const normalized: Laporan = {
+              ...(detail as unknown as Laporan),
+              status_terkini: normalizeStatus(
+                detail.status_terkini ?? (detail as unknown as Laporan).status_laporan
+              ),
+              riwayat_status: Array.isArray((detail as unknown as Laporan).riwayat_status)
+                ? ((detail as unknown as Laporan).riwayat_status ?? [])
+                : [],
+            };
+
+            setLaporan([normalized]);
+            setLaporanTerpilih(normalized);
+            setStatusBaru(
+              normalizeStatus(normalized.status_terkini ?? normalized.status_laporan)
+            );
+            setPesanTanggapan(normalized.pesan_tanggapan ?? "");
+            tandaiLaporanDibaca(normalized.id_laporan);
+            return;
+          } catch (err) {
+            if (!aktif) return;
+            const status = (err as Error & { status?: number })?.status;
+            if (status === 403 || status === 404) {
+              setLaporanTerpilih(null);
+              setError(
+                `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
+              );
+              return;
+            }
+            throw err;
+          }
+        }
+
+        const response = await adminLaporanApi.getAll({ include_foto: false });
 
         const data = Array.isArray(response)
           ? response
@@ -527,34 +601,15 @@ function UbahStatusLaporanContent() {
 
         setLaporan(daftar);
 
-        if (requestedReportId !== null) {
-          const matched =
-            daftar.find(
-              (item) => Number(item.id_laporan) === requestedReportId
-            ) ?? null;
-          setLaporanTerpilih(matched);
-          if (matched) {
-            setStatusBaru(
-              normalizeStatus(matched.status_terkini ?? matched.status_laporan)
-            );
-            setPesanTanggapan(matched.pesan_tanggapan ?? "");
-            tandaiLaporanDibaca(matched.id_laporan);
-          } else {
-            setError(
-              `Laporan #${requestedReportId} tidak ditemukan atau berada di luar cakupan wilayah kelola Anda.`
-            );
-          }
-        } else {
-          setLaporanTerpilih((sebelumnya) => {
-            if (!sebelumnya) return null;
+        setLaporanTerpilih((sebelumnya) => {
+          if (!sebelumnya) return null;
 
-            return (
-              daftar.find(
-                (item) => item.id_laporan === sebelumnya.id_laporan
-              ) ?? null
-            );
-          });
-        }
+          return (
+            daftar.find(
+              (item) => item.id_laporan === sebelumnya.id_laporan
+            ) ?? null
+          );
+        });
       } catch (err) {
         if (!aktif) return;
 

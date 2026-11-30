@@ -33,6 +33,7 @@ Route::middleware('admin.session')->prefix('admin')->group(function () {
     Route::post('/email-change/confirm', [EmailSecurityController::class, 'confirmAdminEmailChange'])->middleware('throttle:10,1');
     Route::get('/laporan/seen', [LaporanController::class, 'adminSeenIndex']);
     Route::get('/laporan', [LaporanController::class, 'adminIndex']);
+    Route::get('/laporan/{id}', [LaporanController::class, 'adminShow'])->whereNumber('id');
     Route::post('/laporan/{id}/seen', [LaporanController::class, 'adminMarkSeen']);
     Route::patch('/laporan/{id}/status', [LaporanController::class, 'adminUpdateStatus']);
     Route::patch('/laporan/{id}/kategori', [LaporanController::class, 'adminTransferKategori']);

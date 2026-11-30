@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\AuthenticateUserSession;
 use App\Models\Admin;
 use App\Models\Pelapor;
 use App\Models\UserMahasiswa;
@@ -244,7 +245,9 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         if ($token = $request->bearerToken()) {
-            UserSession::where('token_hash', hash('sha256', $token))->delete();
+            $tokenHash = hash('sha256', $token);
+            UserSession::where('token_hash', $tokenHash)->delete();
+            AuthenticateUserSession::forgetTokenHash($tokenHash);
         }
 
         return response()->json([
@@ -343,6 +346,8 @@ class AuthController extends Controller
 
         if (! empty($updates)) {
             $user->update($updates);
+            AuthenticateUserSession::forgetForAccount($session->account_type, $session->account_id);
+            AuthenticateUserSession::forgetTokenHash($session->token_hash);
         }
 
         $user->refresh();
@@ -397,6 +402,11 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $tokenHashesToInvalidate = UserSession::where('account_type', $session->account_type)
+            ->where('account_id', $session->account_id)
+            ->pluck('token_hash')
+            ->all();
+
         $user->update(['password' => Hash::make($request->password)]);
 
         // Hapus sesi lain milik user ini, pertahankan sesi saat ini
@@ -404,6 +414,9 @@ class AuthController extends Controller
             ->where('account_id', $session->account_id)
             ->where('id', '!=', $session->id)
             ->delete();
+
+        AuthenticateUserSession::forgetTokenHashes($tokenHashesToInvalidate);
+        AuthenticateUserSession::forgetTokenHash($session->token_hash);
 
         return response()->json([
             'status' => 'success',

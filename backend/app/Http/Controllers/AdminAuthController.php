@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\AuthenticateAdminSession;
 use App\Models\Admin;
 use App\Models\AdminSession;
 use Illuminate\Http\JsonResponse;
@@ -83,7 +84,10 @@ class AdminAuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->attributes->get('admin_session')->delete();
+        $session = $request->attributes->get('admin_session');
+        $tokenHash = $session?->token_hash;
+        $session->delete();
+        AuthenticateAdminSession::forgetTokenHash($tokenHash);
 
         return response()->json([
             'status' => 'success',
@@ -119,10 +123,17 @@ class AdminAuthController extends Controller
             ], 422);
         }
 
+        $tokenHashesToInvalidate = AdminSession::where('admin_id', $admin->admin_id)
+            ->pluck('token_hash')
+            ->all();
+
         $admin->update(['password' => Hash::make($request->password)]);
         AdminSession::where('admin_id', $admin->admin_id)
             ->where('id', '!=', $session->id)
             ->delete();
+
+        AuthenticateAdminSession::forgetTokenHashes($tokenHashesToInvalidate);
+        AuthenticateAdminSession::forgetTokenHash($session->token_hash);
 
         return response()->json([
             'status' => 'success',
@@ -159,8 +170,12 @@ class AdminAuthController extends Controller
             ], 422);
         }
 
-        $admin = $request->attributes->get('admin_session')->admin;
+        $session = $request->attributes->get('admin_session');
+        $admin = $session->admin;
         $admin->update(['nama_admin' => trim($request->nama)]);
+
+        AuthenticateAdminSession::forgetForAdmin((int) $admin->admin_id);
+        AuthenticateAdminSession::forgetTokenHash($session->token_hash);
 
         return response()->json([
             'status' => 'success',
