@@ -33,13 +33,13 @@ import {
   Paperclip,
   X,
   MapPin,
-  Edit3,
   AlertCircle,
   ShieldCheck,
   Lock,
   UserCheck,
   ZoomIn,
   Trash2,
+  ExternalLink,
 } from "lucide-react";
 
 type StatusValue =
@@ -122,28 +122,6 @@ function normalizeStatus(value?: string): StatusValue {
   if (status === "ditolak") return "Ditolak";
 
   return "Terkirim";
-}
-
-function getAllowedStatuses(current: StatusValue): StatusValue[] {
-  if (current === "Selesai" || current === "Ditolak") {
-    return [current];
-  }
-
-  const nextStatus: Partial<Record<StatusValue, StatusValue>> = {
-    Terkirim: "Sedang Diverifikasi",
-    "Sedang Diverifikasi": "Terverifikasi",
-    Terverifikasi: "Proses",
-    Proses: "Selesai",
-  };
-
-  const allowed: StatusValue[] = [current];
-
-  if (nextStatus[current]) {
-    allowed.push(nextStatus[current]!);
-  }
-
-  allowed.push("Ditolak");
-  return allowed;
 }
 
 function getStatusBadgeStyle(status: StatusValue): {
@@ -271,11 +249,6 @@ export default function AdminRiwayatLaporanPage() {
 
   const [selectedDetail, setSelectedDetail] = useState<LaporanItem | null>(null);
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number | null>(null);
-  const [statusBaru, setStatusBaru] = useState<StatusValue>("Terkirim");
-  const [pesanTanggapan, setPesanTanggapan] = useState("");
-  const [updateLoading, setUpdateLoading] = useState(false);
-  const [modalSuccess, setModalSuccess] = useState("");
-  const [modalError, setModalError] = useState("");
   const [deleteTarget, setDeleteTarget] =
     useState<DeleteRejectedReportTarget | null>(null);
   const [pageSuccess, setPageSuccess] = useState("");
@@ -458,58 +431,6 @@ export default function AdminRiwayatLaporanPage() {
   const statusSekarang = normalizeStatus(
     selectedDetail?.status_terkini ?? selectedDetail?.status_laporan
   );
-  const pilihanStatus = getAllowedStatuses(statusSekarang);
-
-  const handleUpdateStatus = async () => {
-    if (!selectedDetail || !statusBaru) return;
-
-    if (!checkCanEditStatus(selectedDetail)) {
-      setModalError(
-        "Anda tidak memiliki hak akses untuk mengubah status laporan ini."
-      );
-      return;
-    }
-
-    if (statusBaru === "Ditolak" && !pesanTanggapan.trim()) {
-      setModalError(
-        "Isi alasan penolakan sebelum menyimpan status Ditolak."
-      );
-      return;
-    }
-
-    if (
-      statusBaru !== statusSekarang &&
-      !pilihanStatus.includes(statusBaru)
-    ) {
-      setModalError("Perubahan status tidak sesuai urutan yang diperbolehkan.");
-      return;
-    }
-
-    setUpdateLoading(true);
-    setModalError("");
-    setModalSuccess("");
-
-    try {
-      await adminLaporanApi.updateStatus(
-        selectedDetail.id_laporan,
-        statusBaru,
-        pesanTanggapan.trim()
-      );
-
-      setModalSuccess("Status laporan berhasil diperbarui.");
-      await fetchAllLaporanAdmin();
-    } catch (err) {
-      setModalError(
-        formatUserFriendlyError(
-          err,
-          "submit",
-          "Gagal memperbarui status laporan. Silakan coba lagi."
-        )
-      );
-    } finally {
-      setUpdateLoading(false);
-    }
-  };
 
   const handleOpenDeleteModal = (laporan: LaporanItem) => {
     setPageSuccess("");
@@ -828,17 +749,7 @@ export default function AdminRiwayatLaporanPage() {
                           <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-2">
                               <button
-                                onClick={() => {
-                                  setSelectedDetail(lap);
-                                  setStatusBaru(
-                                    normalizeStatus(
-                                      lap.status_terkini ?? lap.status_laporan
-                                    )
-                                  );
-                                  setPesanTanggapan(lap.pesan_tanggapan || "");
-                                  setModalError("");
-                                  setModalSuccess("");
-                                }}
+                                onClick={() => setSelectedDetail(lap)}
                                 className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <span>Detail / Kelola</span>
@@ -915,17 +826,17 @@ export default function AdminRiwayatLaporanPage() {
         </div>
       </main>
 
-      {/* Modal Detail & Kelola Status */}
+      {/* Modal Detail Laporan */}
       {selectedDetail && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
           <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden my-8 max-h-[90vh] flex flex-col border border-slate-100">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                  KELOLA LAPORAN #{selectedDetail.id_laporan}
+                  LAPORAN #{selectedDetail.id_laporan}
                 </p>
                 <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
-                  Informasi Detail & Akses Status
+                  Detail Laporan
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -940,150 +851,6 @@ export default function AdminRiwayatLaporanPage() {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-6 text-xs sm:text-sm">
-              {modalSuccess && (
-                <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-semibold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>{modalSuccess}</span>
-                </div>
-              )}
-              {modalError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-800 rounded-xl text-xs font-semibold flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
-                  <span>{modalError}</span>
-                </div>
-              )}
-
-              {checkCanEditStatus(selectedDetail) && statusSekarang === "Ditolak" ? (
-                <div className="bg-red-50/80 p-3.5 rounded-2xl border border-red-200 flex items-center gap-2.5 text-red-800 text-xs">
-                  <Lock className="w-4 h-4 text-red-600 shrink-0" />
-                  <span>
-                    Laporan ini berstatus <strong>Ditolak</strong> sehingga tidak dapat ditindaklanjuti atau diubah statusnya lagi. Gunakan tombol <strong>Hapus Laporan</strong> jika ingin menghapusnya dari sistem.
-                  </span>
-                </div>
-              ) : checkCanEditStatus(selectedDetail) ? (
-                <div className="bg-amber-50/60 border border-amber-200/80 p-4 rounded-2xl space-y-3">
-                  <div className="flex items-center gap-2 text-amber-900 font-bold text-xs uppercase tracking-wider">
-                    <Edit3 className="w-4 h-4 text-amber-700" />
-                    <span>Perbarui Status Laporan</span>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    Pilih status berikutnya sesuai tahapan penanganan laporan.
-                  </p>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {STATUS_LIST.map((status) => {
-                      const diizinkan = pilihanStatus.includes(status);
-                      const dipilih = statusBaru === status;
-
-                      return (
-                        <button
-                          key={status}
-                          type="button"
-                          disabled={!diizinkan || updateLoading}
-                          onClick={() => setStatusBaru(status)}
-                          className={`rounded-xl border p-3 text-left transition ${
-                            dipilih
-                              ? "border-purple-500 bg-[#7A0C0C]/5 ring-2 ring-purple-100"
-                              : "border-slate-200 bg-white"
-                          } ${
-                            !diizinkan
-                              ? "cursor-not-allowed opacity-40"
-                              : "hover:border-[#7A0C0C]/40 cursor-pointer"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <span
-                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs ${
-                                dipilih
-                                  ? "border-[#7A0C0C] bg-[#7A0C0C] text-white"
-                                  : "border-slate-300"
-                              }`}
-                            >
-                              {dipilih ? "✓" : ""}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-800">
-                              {STATUS_LABEL[status]}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {(statusBaru === "Ditolak" ||
-                    statusBaru !== statusSekarang) && (
-                    <div className="rounded-xl bg-amber-100/70 border border-amber-200 p-3 text-xs leading-5 text-amber-900">
-                      {statusBaru === "Ditolak"
-                        ? "Alasan penolakan wajib diisi agar pelapor mengetahui penyebab laporan ditolak."
-                        : `Status akan diubah dari ${STATUS_LABEL[statusSekarang]} menjadi ${STATUS_LABEL[statusBaru]}.`}
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Pesan Tanggapan Admin{" "}
-                      {statusBaru === "Ditolak" && (
-                        <span className="text-red-500">*</span>
-                      )}
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={pesanTanggapan}
-                      onChange={(e) => setPesanTanggapan(e.target.value)}
-                      maxLength={2000}
-                      placeholder="Tuliskan hasil verifikasi, tindak lanjut, atau alasan penolakan..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 outline-none focus:border-[#7A0C0C] resize-y"
-                    />
-                    <p className="mt-1 text-right text-[11px] text-slate-400">
-                      {pesanTanggapan.length}/2000 karakter
-                    </p>
-                  </div>
-
-                  <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
-                    <button
-                      type="button"
-                      disabled={updateLoading}
-                      onClick={() => {
-                        setStatusBaru(statusSekarang);
-                        setPesanTanggapan(selectedDetail.pesan_tanggapan || "");
-                        setModalError("");
-                        setModalSuccess("");
-                      }}
-                      className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
-                    >
-                      Batalkan Perubahan
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleUpdateStatus}
-                      disabled={
-                        updateLoading ||
-                        (statusBaru === statusSekarang &&
-                          pesanTanggapan.trim() ===
-                            (selectedDetail.pesan_tanggapan || "").trim())
-                      }
-                      className="px-5 py-2 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-bold transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      {updateLoading ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <span>Simpan Perubahan</span>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="bg-slate-100 p-3.5 rounded-2xl border border-slate-200 flex items-center gap-2.5 text-slate-600 text-xs">
-                  <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                  <span>
-                    Role Anda (<strong>{adminUser.role}</strong>) hanya memiliki
-                    hak akses untuk <strong>melihat laporan ini</strong> dan
-                    tidak dapat mengubah statusnya.
-                  </span>
-                </div>
-              )}
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                 <div>
                   <p className="text-xs text-slate-400 font-medium mb-0.5">
@@ -1371,6 +1138,25 @@ export default function AdminRiwayatLaporanPage() {
             <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
               <p className="text-xs text-slate-400">Portal Admin USD</p>
               <div className="flex items-center gap-2">
+                {checkCanEditStatus(selectedDetail) &&
+                  statusSekarang !== "Ditolak" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const query = new URLSearchParams({
+                          id: String(selectedDetail.id_laporan),
+                          returnTo: "riwayat",
+                        });
+                        setSelectedDetail(null);
+                        setPreviewPhotoIndex(null);
+                        router.push(`/admin/ubah-status?${query.toString()}`);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-[#7A0C0C] hover:bg-[#6e1010] text-white text-xs font-semibold transition-all inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <span>Tindak Lanjuti Tiket</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 {checkCanEditStatus(selectedDetail) &&
                   statusSekarang === "Ditolak" && (
                     <button

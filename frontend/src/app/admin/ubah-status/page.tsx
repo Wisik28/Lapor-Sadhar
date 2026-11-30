@@ -241,6 +241,13 @@ function UbahStatusLaporanContent() {
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
   }, [rawIdParam]);
   const isDirectReportMode = requestedReportId !== null;
+  const returnTo = searchParams.get("returnTo");
+  const returnDestination =
+    returnTo === "riwayat"
+      ? { path: "/admin/riwayat", label: "Kembali ke Riwayat" }
+      : returnTo === "dashboard"
+        ? { path: "/admin/dashboard", label: "Kembali ke Dashboard" }
+        : null;
 
   const [laporan, setLaporan] = useState<Laporan[]>([]);
   const [laporanTerpilih, setLaporanTerpilih] =
@@ -695,14 +702,14 @@ function UbahStatusLaporanContent() {
       >
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
           <div>
-            {isDirectReportMode && (
+            {isDirectReportMode && returnDestination && (
               <button
                 type="button"
-                onClick={() => router.push("/admin/dashboard")}
+                onClick={() => router.push(returnDestination.path)}
                 className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[#7A0C0C] hover:underline cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Kembali ke Dashboard</span>
+                <span>{returnDestination.label}</span>
               </button>
             )}
             <p className="text-xs font-bold uppercase tracking-wider text-[#7A0C0C]">
@@ -1068,13 +1075,15 @@ function UbahStatusLaporanContent() {
                       : "Laporan tidak ditemukan atau tidak berada dalam cakupan wilayah kelola Anda."}
                   </p>
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => router.push("/admin/dashboard")}
-                      className="rounded-xl bg-[#7A0C0C] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#600909] transition cursor-pointer"
-                    >
-                      Kembali ke Dashboard
-                    </button>
+                    {returnDestination && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(returnDestination.path)}
+                        className="rounded-xl bg-[#7A0C0C] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-[#600909] transition cursor-pointer"
+                      >
+                        {returnDestination.label}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => router.push("/admin/ubah-status")}

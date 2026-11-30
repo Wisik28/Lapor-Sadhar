@@ -1961,6 +1961,7 @@ export default function AdminDashboardPage() {
                         handleCloseDetailModal();
                         const query = new URLSearchParams({
                           id: String(targetId),
+                          returnTo: "dashboard",
                         });
                         router.push(`/admin/ubah-status?${query.toString()}`);
                       }}
