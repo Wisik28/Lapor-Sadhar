@@ -4,6 +4,7 @@ const PUBLIC_ROUTES = ['/login', '/register', '/admin/login', '/admin/forgot-pas
 
 const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/dashboard', '/admin/ubah-status', '/admin/riwayat'];
 
+// pembatasan hak akses untuk semua user
 const PROTECTED_ROUTES = [
   '/buat-laporan',
   '/riwayat-laporan',
