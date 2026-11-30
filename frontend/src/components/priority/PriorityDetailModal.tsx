@@ -35,7 +35,7 @@ import {
 import { DeleteRejectedReportModal } from "@/components/DeleteRejectedReportModal";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
-import { authApi } from "@/lib/api";
+import { getAuthToken, getCurrentAuthUser, resolveAuthScope } from "@/lib/auth";
 import { canAdminManageLaporan, isReadOnlyAdmin } from "@/lib/admin-positions";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import { formatUserFriendlyError } from "@/lib/networkError";
@@ -238,10 +238,10 @@ export function PriorityDetailModal({
 
   if (!isOpen || !report) return null;
 
-  const currentAdmin =
-    typeof window !== "undefined" ? authApi.getCurrentUser() : null;
-  const hasAdminToken =
-    typeof window !== "undefined" && Boolean(localStorage.getItem("admin_token"));
+  const isAdminScope =
+    typeof window !== "undefined" && resolveAuthScope() === "admin";
+  const currentAdmin = isAdminScope ? getCurrentAuthUser("admin") : null;
+  const hasAdminToken = isAdminScope && Boolean(getAuthToken(true));
 
   const currentStatus = normalizeAdminStatus(report.status_terkini);
   const isRejectedReport = currentStatus === "Ditolak";

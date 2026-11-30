@@ -3,6 +3,7 @@
  */
 
 import { LaporanResponse } from './types';
+import { getAuthToken } from '@/lib/auth';
 import { emitAdminNotificationSync } from '@/lib/notificationEvents';
 import {
   extractResponseErrorMessage,
@@ -13,7 +14,7 @@ import {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
 
 function getAuthHeaders() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
+  const token = typeof window !== 'undefined' ? getAuthToken(false) : null;
   return {
     'Content-Type': 'application/json',
     Accept: 'application/json',

@@ -4,7 +4,6 @@ const PUBLIC_ROUTES = ['/login', '/register', '/admin/login', '/admin/forgot-pas
 
 const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/dashboard', '/admin/ubah-status', '/admin/riwayat'];
 
-// pembatasan hak akses untuk semua user
 const PROTECTED_ROUTES = [
   '/buat-laporan',
   '/riwayat-laporan',
@@ -15,12 +14,25 @@ const PROTECTED_ROUTES = [
   '/admin',
 ];
 
-function isReadOnlyAdminSession(user: {
+interface CookieSessionUser {
+  role?: string | null;
   jabatan?: string | null;
   role_detail?: string | null;
   jabatan_label?: string | null;
   username?: string | null;
-} | null): boolean {
+}
+
+function parseSessionCookie(raw?: string): CookieSessionUser | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as CookieSessionUser | null;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isReadOnlyAdminSession(user: CookieSessionUser | null): boolean {
   if (!user) return false;
 
   const jabatan = (user.jabatan ?? '').trim().toLowerCase();
@@ -73,48 +85,57 @@ export function middleware(request: NextRequest) {
 
   const authToken = request.cookies.get('auth_token')?.value;
   const adminToken = request.cookies.get('admin_token')?.value;
-  const userSession = request.cookies.get('user_session')?.value;
-  const isAuthenticated = !!(authToken || adminToken) && !!userSession;
+  const userCookieRaw = request.cookies.get('user_session')?.value;
+  const adminCookieRaw = request.cookies.get('admin_session')?.value;
+
+  const parsedUserCookie = parseSessionCookie(userCookieRaw);
+  const parsedAdminCookie =
+    parseSessionCookie(adminCookieRaw) ??
+    (!adminCookieRaw && adminToken && parsedUserCookie?.role === 'Admin'
+      ? parsedUserCookie
+      : null);
+
+  const hasValidUserAuth = Boolean(
+    authToken && parsedUserCookie && parsedUserCookie.role !== 'Admin'
+  );
+  const hasValidAdminAuth = Boolean(
+    adminToken && parsedAdminCookie && parsedAdminCookie.role === 'Admin'
+  );
 
   if (PUBLIC_ROUTES.includes(pathname)) {
     return NextResponse.next();
   }
 
   if (pathname === '/') {
-    if (!isAuthenticated) {
-      return NextResponse.redirect(new URL('/login', request.url));
+    if (hasValidUserAuth) {
+      return NextResponse.redirect(new URL('/buat-laporan', request.url));
     }
 
-    try {
-      const user = userSession ? JSON.parse(userSession) : null;
-      if (user?.role === 'Admin') {
-        const adminHome = isReadOnlyAdminSession(user) ? '/admin/prioritas' : '/admin/dashboard';
-        return NextResponse.redirect(new URL(adminHome, request.url));
-      }
-      return NextResponse.redirect(new URL('/buat-laporan', request.url));
-    } catch {
-      return NextResponse.redirect(new URL('/login', request.url));
+    if (hasValidAdminAuth) {
+      const adminHome = isReadOnlyAdminSession(parsedAdminCookie)
+        ? '/admin/prioritas'
+        : '/admin/dashboard';
+      return NextResponse.redirect(new URL(adminHome, request.url));
     }
+
+    return NextResponse.redirect(new URL('/login', request.url));
   }
 
   if (isProtectedRoute(pathname)) {
-    if (!isAuthenticated) {
-      const loginPath = pathname.startsWith('/admin') ? '/admin/login' : '/login';
-      return NextResponse.redirect(new URL(loginPath, request.url));
-    }
-
-    if (pathname.startsWith('/admin')) {
-      try {
-        const user = userSession ? JSON.parse(userSession) : null;
-        if (user?.role !== 'Admin') {
-          return NextResponse.redirect(new URL('/buat-laporan', request.url));
-        }
-        if (isReadOnlyAdminSession(user) && isBlockedForReadOnlyAdmin(pathname)) {
-          return NextResponse.redirect(new URL('/admin/prioritas', request.url));
-        }
-      } catch {
+    if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+      if (!hasValidAdminAuth) {
         return NextResponse.redirect(new URL('/admin/login', request.url));
       }
+
+      if (isReadOnlyAdminSession(parsedAdminCookie) && isBlockedForReadOnlyAdmin(pathname)) {
+        return NextResponse.redirect(new URL('/admin/prioritas', request.url));
+      }
+
+      return NextResponse.next();
+    }
+
+    if (!hasValidUserAuth) {
+      return NextResponse.redirect(new URL('/login', request.url));
     }
 
     return NextResponse.next();

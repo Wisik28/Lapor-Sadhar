@@ -17,6 +17,8 @@ import {
   resolveAdminSeenKey,
 } from "@/lib/adminSeenReports";
 import { LOKASI_KAMPUS_OPTIONS, resolveLokasiKampus } from "@/lib/laporanCampus";
+import { isActiveLaporanStatus } from "@/lib/laporanStatus";
+import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
   ShieldAlert,
@@ -187,6 +189,10 @@ function AdminPriorityDashboardContent() {
   // Detail modal & tracking laporan Terkirim yang sudah dibuka
   const [selectedReport, setSelectedReport] = useState<PriorityReportItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const selectedReportIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    selectedReportIdRef.current = selectedReport?.id_laporan ?? null;
+  }, [selectedReport]);
   const adminSeenKey = useMemo(() => resolveAdminSeenKey(authUser), [authUser]);
   const [seenReportIds, setSeenReportIds] = useState<Set<number>>(() => new Set());
 
@@ -237,9 +243,11 @@ function AdminPriorityDashboardContent() {
   const apiStatusFilter = isReadOnly ? "Semua" : statusFilter;
 
   const loadPriorityData = useCallback(
-    async (searchQuery: string, signal?: AbortSignal) => {
-      setLoading(true);
-      setErrorMessage(null);
+    async (searchQuery: string, signal?: AbortSignal, silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setErrorMessage(null);
+      }
 
       try {
         const { reports: reportsData, summary: inlineSummary } =
@@ -257,7 +265,25 @@ function AdminPriorityDashboardContent() {
           );
 
         if (signal?.aborted) return;
-        setReports(reportsData);
+
+        // Pastikan laporan berstatus Selesai / Ditolak tidak tampil di Dashboard Prioritas
+        const activeReportsData = reportsData.filter((item) =>
+          isActiveLaporanStatus(item.status_terkini)
+        );
+        setReports(activeReportsData);
+
+        const openReportId = selectedReportIdRef.current;
+        if (openReportId !== null) {
+          const refreshed = activeReportsData.find(
+            (item) => item.id_laporan === openReportId
+          );
+          if (!refreshed) {
+            setSelectedReport(null);
+            setIsModalOpen(false);
+          } else {
+            setSelectedReport(refreshed);
+          }
+        }
 
         if (inlineSummary) {
           setSummary(inlineSummary);
@@ -271,15 +297,17 @@ function AdminPriorityDashboardContent() {
           return;
         }
         if (signal?.aborted) return;
-        setErrorMessage(
-          formatUserFriendlyError(
-            err,
-            "load",
-            "Gagal memuat data prioritas laporan. Silakan coba lagi."
-          )
-        );
+        if (!silent) {
+          setErrorMessage(
+            formatUserFriendlyError(
+              err,
+              "load",
+              "Gagal memuat data prioritas laporan. Silakan coba lagi."
+            )
+          );
+        }
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && !silent) {
           setLoading(false);
         }
       }
@@ -293,12 +321,15 @@ function AdminPriorityDashboardContent() {
     ]
   );
 
-  const fetchData = useCallback(() => {
-    activeAbortRef.current?.abort();
-    const controller = new AbortController();
-    activeAbortRef.current = controller;
-    void loadPriorityData(apiSearchQuery, controller.signal);
-  }, [loadPriorityData, apiSearchQuery]);
+  const fetchData = useCallback(
+    (silent = false) => {
+      activeAbortRef.current?.abort();
+      const controller = new AbortController();
+      activeAbortRef.current = controller;
+      void loadPriorityData(apiSearchQuery, controller.signal, silent);
+    },
+    [loadPriorityData, apiSearchQuery]
+  );
 
   useEffect(() => {
     if (authLoading || !authUser) {
@@ -315,16 +346,32 @@ function AdminPriorityDashboardContent() {
       }
     });
 
-    return () => {
-      controller.abort();
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        fetchData(true);
+      }
     };
-  }, [authLoading, authUser, apiSearchQuery, loadPriorityData]);
 
+    const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
+      if (reason === "read_updated") return;
+      fetchData(true);
+    });
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    return () => {
+      activeAbortRef.current?.abort();
+      unsubscribeSync();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
+  }, [authLoading, authUser, apiSearchQuery, loadPriorityData, fetchData]);
+
+  // Pemisahan dinamis: Dashboard Prioritas hanya menampilkan laporan aktif
+  // (Terkirim, Diverifikasi, Diproses); laporan Selesai dan Ditolak sudah masuk halaman Riwayat.
   const activePriorityReports = useMemo(
-    () =>
-      reports.filter(
-        (item) => normalizeAdminStatus(item.status_terkini) !== "Ditolak"
-      ),
+    () => reports.filter((item) => isActiveLaporanStatus(item.status_terkini)),
     [reports]
   );
 
@@ -462,7 +509,7 @@ function AdminPriorityDashboardContent() {
       return;
     }
 
-    const matched = reports.find(
+    const matched = activePriorityReports.find(
       (item) =>
         item.id_laporan === requestedReportId ||
         Boolean(item.group_member_ids?.includes(requestedReportId))
@@ -493,7 +540,7 @@ function AdminPriorityDashboardContent() {
         active = false;
       };
     }
-  }, [requestedReportId, reports, loading, handleOpenDetail, fetchData]);
+  }, [requestedReportId, activePriorityReports, loading, handleOpenDetail, fetchData]);
 
   if (authLoading) {
     return (
@@ -657,7 +704,7 @@ function AdminPriorityDashboardContent() {
           {errorMessage && (
             <NetworkErrorAlert
               message={errorMessage}
-              onRetry={fetchData}
+              onRetry={() => fetchData()}
               retrying={loading}
               onDismiss={() => setErrorMessage(null)}
             />
@@ -750,7 +797,7 @@ function AdminPriorityDashboardContent() {
                   </button>
                   <button
                     type="button"
-                    onClick={fetchData}
+                    onClick={() => fetchData()}
                     disabled={loading}
                     title="Perbarui data dari database"
                     className="inline-flex items-center justify-center min-h-[38px] px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-700 hover:text-gray-900 transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
@@ -839,7 +886,6 @@ function AdminPriorityDashboardContent() {
                     <option value="Terkirim">Terkirim</option>
                     <option value="Diverifikasi">Diverifikasi</option>
                     <option value="Diproses">Diproses</option>
-                    <option value="Selesai">Selesai</option>
                   </select>
                 </div>
 
@@ -958,7 +1004,6 @@ function AdminPriorityDashboardContent() {
                     <option value="Terkirim">Terkirim</option>
                     <option value="Diverifikasi">Diverifikasi</option>
                     <option value="Diproses">Diproses</option>
-                    <option value="Selesai">Selesai</option>
                   </select>
                 </div>
               </div>
@@ -970,7 +1015,7 @@ function AdminPriorityDashboardContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={fetchData}
+                  onClick={() => fetchData()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
                 >
                   <RotateCcw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />

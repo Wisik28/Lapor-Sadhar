@@ -49,7 +49,7 @@ export default function LoginPage() {
       });
 
       if (res.status === "success" && res.user && res.token) {
-        refresh();
+        refresh("user");
         setSuccessMessage(res.message || "Login berhasil! Sedang mengalihkan...");
 
         const targetRoute =

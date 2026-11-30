@@ -11,10 +11,10 @@ import {
 } from "lucide-react";
 import AdminNavbar from "@/components/AdminNavbar";
 import { authApi } from "@/lib/api";
-import { setAuthSession } from "@/lib/auth";
+import { getCurrentAuthUser, updateAuthSessionUser } from "@/lib/auth";
 
 export default function AdminAccountPage() {
-  const [user, setUser] = useState(authApi.getCurrentUser());
+  const [user, setUser] = useState(() => getCurrentAuthUser("admin"));
   const [name, setName] = useState(user?.nama || "");
   const [profileMessage, setProfileMessage] = useState("");
   const [profileError, setProfileError] = useState("");
@@ -43,8 +43,7 @@ export default function AdminAccountPage() {
     if (result.status === "success" && result.user) {
       setUser(result.user);
       setName(result.user.nama);
-      const token = localStorage.getItem("admin_token");
-      if (token) await setAuthSession(result.user, token, true);
+      await updateAuthSessionUser(result.user, true);
       setProfileMessage(result.message);
     } else {
       setProfileError(result.message || "Profil admin tidak dapat diperbarui.");
@@ -103,8 +102,7 @@ export default function AdminAccountPage() {
     if (result.status === "success" && result.email && user) {
       const updatedUser = { ...user, email: result.email };
       setUser(updatedUser);
-      const token = localStorage.getItem("admin_token");
-      if (token) await setAuthSession(updatedUser, token, true);
+      await updateAuthSessionUser(updatedUser, true);
       setNewEmail("");
       setEmailCode("");
       setEmailStep("request");

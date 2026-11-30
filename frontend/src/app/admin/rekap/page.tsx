@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import PeriodFilter from "@/components/PeriodFilter";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
-import { authApi, adminLaporanApi } from "@/lib/api";
+import { adminLaporanApi } from "@/lib/api";
+import { getCurrentAuthUser } from "@/lib/auth";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
@@ -427,7 +428,7 @@ export default function AdminRekapPage() {
   const [showAllLaporan, setShowAllLaporan] = useState(false);
   const [expandedReportId, setExpandedReportId] = useState<number | null>(null);
   const [adminUser] = useState(() => {
-    const user = authApi.getCurrentUser();
+    const user = getCurrentAuthUser("admin");
     if (user && (user.role === "Admin" || user.admin_id)) {
       return { nama: user.nama, role: user.jabatan_label || user.role_detail || "Admin Pengelola Sarpras" };
     }
