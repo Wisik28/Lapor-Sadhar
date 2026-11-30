@@ -1,62 +1,78 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, MouseEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
   ArrowLeft,
+  BadgeCheck,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
+  Lock,
   Mail,
+  Pencil,
   Phone,
+  Save,
   ShieldCheck,
   UserRound,
   X,
 } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import { authApi, UserSession } from "@/lib/api";
-import { setAuthSession } from "@/lib/auth";
+import { getCurrentAuthUser, updateAuthSessionUser } from "@/lib/auth";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 
-type ConfirmModalState =
-  | {
-      isOpen: false;
-    }
-  | {
-      isOpen: true;
-      type: "profile" | "password";
-      title: string;
-      description: string;
-      changes?: { label: string; oldValue: string; newValue: string }[];
-    };
+type ValidatedSavePlan = {
+  profilePayload: {
+    nama?: string;
+    email?: string;
+    no_handphone?: string;
+  };
+  hasProfileChanges: boolean;
+  wantsPasswordChange: boolean;
+};
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[0-9+\-\s]{8,20}$/;
 
 export default function ProfilePage() {
-  const [user, setUser] = useState<UserSession | null>(() => authApi.getCurrentUser());
+  const [user, setUser] = useState<UserSession | null>(() => getCurrentAuthUser("user"));
 
-  // State untuk form kontak (Email & Nomor Handphone)
-  const [email, setEmail] = useState<string>(() => authApi.getCurrentUser()?.email || "");
+  // Mode baca (default) vs mode edit in-place
+  const [isEditing, setIsEditing] = useState(false);
+  const isEditingRef = useRef(false);
+
+  // State field profil yang dapat diedit
+  const [nama, setNama] = useState<string>(() => getCurrentAuthUser("user")?.nama || "");
+  const [email, setEmail] = useState<string>(() => getCurrentAuthUser("user")?.email || "");
   const [noHandphone, setNoHandphone] = useState<string>(
-    () => authApi.getCurrentUser()?.no_handphone || "",
+    () => getCurrentAuthUser("user")?.no_handphone || "",
   );
-  const [profileMessage, setProfileMessage] = useState("");
-  const [profileError, setProfileError] = useState("");
-  const [profileLoading, setProfileLoading] = useState(false);
 
-  // State untuk form kata sandi
+  // State field kata sandi (opsional saat mode edit)
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [passwordMessage, setPasswordMessage] = useState("");
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordLoading, setPasswordLoading] = useState(false);
 
-  // State untuk modal konfirmasi
-  const [confirmModal, setConfirmModal] = useState<ConfirmModalState>({ isOpen: false });
+  // State notifikasi & penyimpanan
+  const [successMessage, setSuccessMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+
+  // State popup konfirmasi simpan
+  const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+
+  const cardTopRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    isEditingRef.current = isEditing;
+  }, [isEditing]);
 
   // Sinkronisasi profil terbaru dari server saat halaman dimuat
   useEffect(() => {
@@ -64,8 +80,11 @@ export default function ProfilePage() {
     authApi.getUserSession().then((res) => {
       if (active && res.status === "success" && res.user) {
         setUser(res.user);
-        setEmail(res.user.email || "");
-        setNoHandphone(res.user.no_handphone || "");
+        if (!isEditingRef.current) {
+          setNama(res.user.nama || "");
+          setEmail(res.user.email || "");
+          setNoHandphone(res.user.no_handphone || "");
+        }
       }
     });
     return () => {
@@ -73,550 +92,796 @@ export default function ProfilePage() {
     };
   }, []);
 
-  // Handler submit form perubahan data diri (Email & No Handphone)
-  const handleProfileFormSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setProfileError("");
-    setProfileMessage("");
+  // Tutup modal konfirmasi dengan tombol Escape (kecuali saat sedang menyimpan)
+  useEffect(() => {
+    if (!isConfirmOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSaving) {
+        setIsConfirmOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isConfirmOpen, isSaving]);
 
+  const scrollFeedbackIntoView = () => {
+    cardTopRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const resetPasswordFields = () => {
+    setCurrentPassword("");
+    setNewPassword("");
+    setPasswordConfirmation("");
+    setShowCurrentPassword(false);
+    setShowNewPassword(false);
+    setShowConfirmPassword(false);
+  };
+
+  const handleEnterEditMode = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    setSuccessMessage("");
+    setErrorMessage("");
+    setNama(user?.nama || "");
+    setEmail(user?.email || "");
+    setNoHandphone(user?.no_handphone || "");
+    resetPasswordFields();
+    setIsEditing(true);
+  };
+
+  const handleCancelEdit = () => {
+    if (isSaving) return;
+    setNama(user?.nama || "");
+    setEmail(user?.email || "");
+    setNoHandphone(user?.no_handphone || "");
+    resetPasswordFields();
+    setErrorMessage("");
+    setSuccessMessage("");
+    setIsConfirmOpen(false);
+    setIsEditing(false);
+  };
+
+  const validatePendingChanges = ():
+    | { ok: true; plan: ValidatedSavePlan }
+    | { ok: false; error: string } => {
+    const trimmedNama = nama.trim();
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedPhone = noHandphone.trim();
 
-    if (!trimmedEmail) {
-      setProfileError("Alamat email wajib diisi.");
-      return;
-    }
-
-    if (!trimmedPhone) {
-      setProfileError("Nomor handphone wajib diisi.");
-      return;
-    }
-
-    if (!/^[0-9+\-\s]{8,20}$/.test(trimmedPhone)) {
-      setProfileError("Format nomor handphone tidak valid (gunakan 8-20 digit angka).");
-      return;
-    }
-
+    const currentNama = (user?.nama || "").trim();
     const currentEmail = (user?.email || "").trim().toLowerCase();
     const currentPhone = (user?.no_handphone || "").trim();
 
-    const changes: { label: string; oldValue: string; newValue: string }[] = [];
+    const namaChanged = trimmedNama !== currentNama;
+    const emailChanged = trimmedEmail !== currentEmail;
+    const phoneChanged = trimmedPhone !== currentPhone;
 
-    if (trimmedEmail !== currentEmail) {
-      changes.push({
-        label: "Email",
-        oldValue: user?.email || "Belum diisi",
-        newValue: trimmedEmail,
-      });
+    if (namaChanged || currentNama) {
+      if (!trimmedNama) {
+        return { ok: false, error: "Nama lengkap wajib diisi." };
+      }
+      if (trimmedNama.length > 255) {
+        return { ok: false, error: "Nama lengkap maksimal 255 karakter." };
+      }
     }
 
-    if (trimmedPhone !== currentPhone) {
-      changes.push({
-        label: "Nomor Handphone",
-        oldValue: user?.no_handphone || "Belum diisi",
-        newValue: trimmedPhone,
-      });
+    if (emailChanged || currentEmail) {
+      if (!trimmedEmail) {
+        return { ok: false, error: "Alamat email wajib diisi." };
+      }
+      if (!EMAIL_REGEX.test(trimmedEmail)) {
+        return { ok: false, error: "Format alamat email tidak valid." };
+      }
     }
 
-    if (changes.length === 0) {
-      setProfileError("Tidak ada perubahan data yang dilakukan.");
-      return;
+    if (phoneChanged || currentPhone) {
+      if (!trimmedPhone) {
+        return { ok: false, error: "Nomor handphone wajib diisi." };
+      }
+      if (!PHONE_REGEX.test(trimmedPhone)) {
+        return {
+          ok: false,
+          error: "Format nomor handphone tidak valid (gunakan 8-20 digit angka).",
+        };
+      }
     }
 
-    setConfirmModal({
-      isOpen: true,
-      type: "profile",
-      title: "Konfirmasi Perubahan Data Diri",
-      description: "Apakah Anda yakin ingin mengganti data berikut?",
-      changes,
-    });
+    const wantsPasswordChange = Boolean(
+      currentPassword || newPassword || passwordConfirmation,
+    );
+
+    if (wantsPasswordChange) {
+      if (!currentPassword) {
+        return {
+          ok: false,
+          error: "Kata sandi saat ini wajib diisi untuk mengganti kata sandi.",
+        };
+      }
+
+      if (newPassword.length < 6) {
+        return { ok: false, error: "Kata sandi baru minimal 6 karakter." };
+      }
+
+      if (newPassword !== passwordConfirmation) {
+        return { ok: false, error: "Konfirmasi kata sandi baru tidak cocok." };
+      }
+
+      if (currentPassword === newPassword) {
+        return {
+          ok: false,
+          error: "Kata sandi baru harus berbeda dengan kata sandi saat ini.",
+        };
+      }
+    }
+
+    const profilePayload: ValidatedSavePlan["profilePayload"] = {};
+
+    if (namaChanged) {
+      profilePayload.nama = trimmedNama;
+    }
+
+    if (emailChanged) {
+      profilePayload.email = trimmedEmail;
+    }
+
+    if (phoneChanged) {
+      profilePayload.no_handphone = trimmedPhone;
+    }
+
+    const hasProfileChanges = namaChanged || emailChanged || phoneChanged;
+
+    if (!hasProfileChanges && !wantsPasswordChange) {
+      return { ok: false, error: "Tidak ada perubahan data yang dilakukan." };
+    }
+
+    return {
+      ok: true,
+      plan: {
+        profilePayload,
+        hasProfileChanges,
+        wantsPasswordChange,
+      },
+    };
   };
 
-  // Eksekusi simpan perubahan profil setelah dikonfirmasi
-  const executeProfileUpdate = async () => {
-    setConfirmModal({ isOpen: false });
-    setProfileError("");
-    setProfileMessage("");
-    setProfileLoading(true);
-
-    const trimmedEmail = email.trim().toLowerCase();
-    const trimmedPhone = noHandphone.trim();
-
-    const result = await authApi.updateUserProfile({
-      email: trimmedEmail,
-      no_handphone: trimmedPhone,
-    });
-
-    if (result.status === "success" && result.user) {
-      setUser(result.user);
-      setEmail(result.user.email || "");
-      setNoHandphone(result.user.no_handphone || "");
-      const token = localStorage.getItem("auth_token") ?? "";
-      await setAuthSession(result.user, token, false);
-      setProfileMessage(result.message || "Data profil berhasil diperbarui.");
-    } else {
-      setProfileError(result.message || "Data profil tidak dapat diperbarui.");
-    }
-
-    setProfileLoading(false);
-  };
-
-  // Handler submit form ganti kata sandi
-  const handlePasswordFormSubmit = (event: FormEvent<HTMLFormElement>) => {
+  // Klik tombol Simpan -> validasi lalu buka popup konfirmasi
+  const handleFormSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setPasswordError("");
-    setPasswordMessage("");
+    if (!isEditing || isSaving) return;
 
-    if (!currentPassword) {
-      setPasswordError("Kata sandi saat ini wajib diisi.");
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    const validation = validatePendingChanges();
+    if (!validation.ok) {
+      setErrorMessage(validation.error);
+      scrollFeedbackIntoView();
       return;
     }
 
-    if (newPassword.length < 6) {
-      setPasswordError("Kata sandi baru minimal 6 karakter.");
-      return;
-    }
-
-    if (newPassword !== passwordConfirmation) {
-      setPasswordError("Konfirmasi kata sandi baru tidak cocok.");
-      return;
-    }
-
-    if (currentPassword === newPassword) {
-      setPasswordError("Kata sandi baru harus berbeda dengan kata sandi saat ini.");
-      return;
-    }
-
-    setConfirmModal({
-      isOpen: true,
-      type: "password",
-      title: "Konfirmasi Penggantian Kata Sandi",
-      description:
-        "Apakah Anda yakin ingin mengganti kata sandi akun Anda? Pastikan Anda mengingat kata sandi baru untuk login berikutnya.",
-    });
+    setIsConfirmOpen(true);
   };
 
-  // Eksekusi ubah kata sandi setelah dikonfirmasi
-  const executePasswordChange = async () => {
-    setConfirmModal({ isOpen: false });
-    setPasswordError("");
-    setPasswordMessage("");
-    setPasswordLoading(true);
+  // Eksekusi validasi & simpan ke database setelah pengguna menekan "Yakin"
+  const executeSaveChanges = async () => {
+    if (isSaving) return;
 
-    const result = await authApi.changeUserPassword({
-      current_password: currentPassword,
-      password: newPassword,
-      password_confirmation: passwordConfirmation,
-    });
-
-    if (result.status === "success") {
-      setCurrentPassword("");
-      setNewPassword("");
-      setPasswordConfirmation("");
-      setPasswordMessage(result.message || "Kata sandi berhasil diubah.");
-    } else {
-      setPasswordError(result.message || "Kata sandi tidak dapat diubah.");
+    const validation = validatePendingChanges();
+    if (!validation.ok) {
+      setIsConfirmOpen(false);
+      setErrorMessage(validation.error);
+      scrollFeedbackIntoView();
+      return;
     }
 
-    setPasswordLoading(false);
+    const { profilePayload, hasProfileChanges, wantsPasswordChange } =
+      validation.plan;
+
+    setIsSaving(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    let profileSaved = false;
+
+    try {
+      if (hasProfileChanges) {
+        const profileResult = await authApi.updateUserProfile(profilePayload);
+
+        if (profileResult.status !== "success" || !profileResult.user) {
+          setIsConfirmOpen(false);
+          setErrorMessage(
+            profileResult.message || "Gagal menyimpan perubahan data profil.",
+          );
+          scrollFeedbackIntoView();
+          return;
+        }
+
+        profileSaved = true;
+        setUser(profileResult.user);
+        setNama(profileResult.user.nama || "");
+        setEmail(profileResult.user.email || "");
+        setNoHandphone(profileResult.user.no_handphone || "");
+        await updateAuthSessionUser(profileResult.user, false);
+      }
+
+      if (wantsPasswordChange) {
+        const passwordResult = await authApi.changeUserPassword({
+          current_password: currentPassword,
+          password: newPassword,
+          password_confirmation: passwordConfirmation,
+        });
+
+        if (passwordResult.status !== "success") {
+          setIsConfirmOpen(false);
+          const reason = passwordResult.message || "Kata sandi tidak dapat diubah.";
+          setErrorMessage(
+            profileSaved
+              ? `Data profil berhasil disimpan, namun kata sandi gagal diubah: ${reason}`
+              : reason,
+          );
+          scrollFeedbackIntoView();
+          return;
+        }
+
+        resetPasswordFields();
+      }
+
+      setIsConfirmOpen(false);
+      setIsEditing(false);
+
+      if (hasProfileChanges && wantsPasswordChange) {
+        setSuccessMessage("Data profil dan kata sandi berhasil diperbarui.");
+      } else if (wantsPasswordChange) {
+        setSuccessMessage("Kata sandi berhasil diperbarui.");
+      } else {
+        setSuccessMessage("Perubahan data profil berhasil disimpan.");
+      }
+      scrollFeedbackIntoView();
+    } finally {
+      setIsSaving(false);
+    }
   };
+
+  const identityNumber = user?.nomor_identitas || user?.nim || "";
+  const identityLabel = identityNumber
+    ? `Nomor Identitas (${getReporterIdentityLabel(identityNumber)})`
+    : "Nomor Identitas (NIM / NIP)";
 
   return (
     <div className="min-h-[100dvh] sm:min-h-screen bg-slate-50">
       <Navbar pageTitle="Profil" userName={user?.nama} userRole={user?.role} />
 
       <main className="mx-auto max-w-3xl px-3 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
-        <div className="mb-4 sm:mb-6 flex flex-col gap-2.5 sm:gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-          </div>
+        <div className="mb-4 sm:mb-5 flex items-center justify-between gap-2">
           <Link
             href="/buat-laporan"
-            className="inline-flex items-center gap-1.5 self-start rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#7A0C0C]/30 hover:text-[#7A0C0C] shrink-0"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-[#7A0C0C]/30 hover:text-[#7A0C0C]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Kembali ke Laporan
           </Link>
         </div>
 
-        <div className="space-y-4 sm:space-y-6">
-          {/* Ringkasan Informasi Akun */}
-          <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-7">
-            <div className="mb-3.5 sm:mb-5 flex items-center gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 sm:pb-4">
-              <div className="grid h-8 w-8 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-lg bg-[#7A0C0C]/10 text-[#7A0C0C]">
-                <UserRound className="h-4 w-4 sm:h-5 sm:w-5" />
+        {/* Satu Card Utama: Informasi Akun, Kontak, & Keamanan (Mode Lihat & Mode Edit In-Place) */}
+        <section
+          ref={cardTopRef}
+          className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+        >
+          {/* Header Card */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-4 py-4 sm:px-7 sm:py-5">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="grid h-10 w-10 sm:h-11 sm:w-11 shrink-0 place-items-center rounded-xl bg-[#7A0C0C]/10 text-[#7A0C0C]">
+                <UserRound className="h-5 w-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-semibold text-slate-900">Informasi Akun</h2>
-                <p className="text-[11px] sm:text-xs text-slate-500">
-                  Data identitas pelapor yang terdaftar di sistem
-                </p>
+                <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  Profil Pengguna
+                </h1>
               </div>
             </div>
 
-            <dl className="grid gap-2.5 sm:gap-4 sm:grid-cols-2">
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 sm:p-3.5">
-                <dt className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Nama Lengkap
-                </dt>
-                <dd className="mt-0.5 sm:mt-1 text-xs sm:text-base font-medium text-slate-900 break-words">
-                  {user?.nama || "—"}
-                </dd>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 sm:p-3.5">
-                <dt className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  {(user?.nomor_identitas || user?.nim)
-                    ? `Nomor Identitas (${getReporterIdentityLabel(user?.nomor_identitas || user?.nim)})`
-                    : "Nomor Identitas (NIM / NIP)"}
-                </dt>
-                <dd className="mt-0.5 sm:mt-1 text-xs sm:text-base font-medium text-slate-900 break-all">
-                  {user?.nomor_identitas || user?.nim || "—"}
-                </dd>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 sm:p-3.5">
-                <dt className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Email Saat Ini
-                </dt>
-                <dd className="mt-0.5 sm:mt-1 text-xs sm:text-base font-medium text-slate-900 break-all">
-                  {user?.email || "Belum diisi"}
-                </dd>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 sm:p-3.5">
-                <dt className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Nomor Handphone Saat Ini
-                </dt>
-                <dd className="mt-0.5 sm:mt-1 text-xs sm:text-base font-medium text-slate-900">
-                  {user?.no_handphone || "Belum diisi"}
-                </dd>
-              </div>
-              <div className="rounded-lg bg-slate-50 px-3 py-2.5 sm:p-3.5 sm:col-span-2">
-                <dt className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  Jenis Akun
-                </dt>
-                <dd className="mt-0.5 sm:mt-1 text-xs sm:text-base font-medium text-slate-900">
-                  {user?.role || "—"}
-                </dd>
-              </div>
-            </dl>
-          </section>
-
-          {/* Form Penggantian Data Diri (Email & Nomor Handphone) */}
-          <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-7">
-            <div className="mb-3.5 sm:mb-5 flex items-start gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 sm:pb-4">
-              <div className="grid h-8 w-8 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-lg bg-[#7A0C0C]/10 text-[#7A0C0C]">
-                <Phone className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-                  Ubah Data Kontak
-                </h2>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 leading-snug">
-                  Perbarui alamat email dan nomor handphone / WhatsApp Anda secara langsung.
-                </p>
-              </div>
-            </div>
-
-            {profileMessage && (
-              <div
-                role="status"
-                className="mb-3.5 sm:mb-5 flex items-center gap-2 sm:gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 sm:p-3.5 text-xs sm:text-sm text-emerald-800"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>{profileMessage}</span>
-              </div>
+            {isEditing && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-semibold text-amber-800 shrink-0">
+                <Pencil className="h-3 w-3" />
+                Mode Edit
+              </span>
             )}
+          </div>
 
-            {profileError && (
-              <div
-                role="alert"
-                className="mb-3.5 sm:mb-5 flex items-center gap-2 sm:gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-2.5 sm:p-3.5 text-xs sm:text-sm text-rose-800"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
-                <span>{profileError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleProfileFormSubmit} className="space-y-3 sm:space-y-4">
-              <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="profile-email"
-                    className="mb-1 sm:mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
-                  >
-                    Alamat Email
-                  </label>
-                  <div className="relative">
-                    <Mail className="pointer-events-none absolute left-3 sm:left-3.5 top-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="profile-email"
-                      type="email"
-                      autoComplete="email"
-                      required
-                      placeholder="nama@email.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="h-9 sm:h-11 w-full rounded-lg border border-slate-300 pl-9 sm:pl-10 pr-3 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="profile-phone"
-                    className="mb-1 sm:mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
-                  >
-                    Nomor Handphone / WhatsApp
-                  </label>
-                  <div className="relative">
-                    <Phone className="pointer-events-none absolute left-3 sm:left-3.5 top-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="profile-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      required
-                      maxLength={20}
-                      placeholder="081234567890"
-                      value={noHandphone}
-                      onChange={(e) => setNoHandphone(e.target.value)}
-                      className="h-9 sm:h-11 w-full rounded-lg border border-slate-300 pl-9 sm:pl-10 pr-3 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-1 sm:pt-2">
-                <button
-                  type="submit"
-                  disabled={profileLoading}
-                  className="inline-flex w-full sm:w-auto h-9 sm:h-11 items-center justify-center rounded-lg bg-[#7A0C0C] px-4 sm:px-5 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#600909] disabled:opacity-60 cursor-pointer"
+          <form onSubmit={handleFormSubmit} noValidate>
+            <div className="space-y-5 sm:space-y-6 px-4 py-4 sm:px-7 sm:py-6">
+              {/* Notifikasi Sukses / Kesalahan */}
+              {successMessage && (
+                <div
+                  role="status"
+                  className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 sm:p-3.5 text-xs sm:text-sm text-emerald-800"
                 >
-                  {profileLoading ? "Menyimpan perubahan..." : "Simpan Perubahan Data"}
-                </button>
-              </div>
-            </form>
-          </section>
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <span>{successMessage}</span>
+                </div>
+              )}
 
-          {/* Form Penggantian Kata Sandi */}
-          <section className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-7">
-            <div className="mb-3.5 sm:mb-5 flex items-start gap-2.5 sm:gap-3 border-b border-slate-100 pb-3 sm:pb-4">
-              <div className="grid h-8 w-8 sm:h-10 sm:w-10 shrink-0 place-items-center rounded-lg bg-[#7A0C0C]/10 text-[#7A0C0C]">
-                <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-                  Ganti Kata Sandi
-                </h2>
-                <p className="mt-0.5 text-[11px] sm:text-xs text-slate-500 leading-snug">
-                  Gunakan minimal 6 karakter untuk menjaga keamanan akun Anda.
-                </p>
-              </div>
-            </div>
+              {errorMessage && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 sm:p-3.5 text-xs sm:text-sm text-rose-800"
+                >
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                  <span>{errorMessage}</span>
+                </div>
+              )}
 
-            {passwordMessage && (
-              <div
-                role="status"
-                className="mb-3.5 sm:mb-5 flex items-center gap-2 sm:gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 sm:p-3.5 text-xs sm:text-sm text-emerald-800"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                <span>{passwordMessage}</span>
-              </div>
-            )}
-
-            {passwordError && (
-              <div
-                role="alert"
-                className="mb-3.5 sm:mb-5 flex items-center gap-2 sm:gap-2.5 rounded-lg border border-rose-200 bg-rose-50 p-2.5 sm:p-3.5 text-xs sm:text-sm text-rose-800"
-              >
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
-                <span>{passwordError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handlePasswordFormSubmit} className="space-y-3 sm:space-y-4">
+              {/* Kelompok 1: Identitas Akun */}
               <div>
-                <label
-                  htmlFor="current-password"
-                  className="mb-1 sm:mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
-                >
-                  Kata Sandi Saat Ini
-                </label>
-                <div className="relative">
-                  <input
-                    id="current-password"
-                    type={showCurrentPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    required
-                    placeholder="Masukkan kata sandi saat ini"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    className="h-9 sm:h-11 w-full rounded-lg border border-slate-300 px-3 pr-9 sm:pr-10 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPassword((prev) => !prev)}
-                    className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 p-1 sm:p-0 text-slate-400 hover:text-slate-600 cursor-pointer"
-                    aria-label={showCurrentPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
-                  >
-                    {showCurrentPassword ? (
-                      <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                <div className="mb-3 flex items-center gap-2">
+                  <BadgeCheck className="h-4 w-4 text-[#7A0C0C]" />
+                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
+                    Identitas Akun
+                  </h2>
+                </div>
+
+                <div className="grid gap-3.5 sm:gap-4 sm:grid-cols-2">
+                  {/* NIM / NIP - Selalu Permanen (Read-Only) */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="block text-xs sm:text-sm font-medium text-slate-700">
+                        {identityLabel}
+                      </span>
+                      {isEditing && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                          <Lock className="h-2.5 w-2.5" />
+                          Permanen
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      aria-readonly="true"
+                      className={`flex min-h-[42px] sm:min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium break-all ${
+                        isEditing
+                          ? "border-slate-200 bg-slate-100/80 text-slate-500 cursor-not-allowed select-all"
+                          : "border-slate-200/80 bg-slate-50/80 text-slate-900"
+                      }`}
+                    >
+                      <span>{identityNumber || "—"}</span>
+                      {isEditing && (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Jenis Akun - Permanen (Read-Only) */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between gap-2">
+                      <span className="block text-xs sm:text-sm font-medium text-slate-700">
+                        Jenis Akun
+                      </span>
+                      {isEditing && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                          <Lock className="h-2.5 w-2.5" />
+                          Permanen
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      aria-readonly="true"
+                      className={`flex min-h-[42px] sm:min-h-[44px] items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs sm:text-sm font-medium ${
+                        isEditing
+                          ? "border-slate-200 bg-slate-100/80 text-slate-500 cursor-not-allowed"
+                          : "border-slate-200/80 bg-slate-50/80 text-slate-900"
+                      }`}
+                    >
+                      <span>{user?.role || "—"}</span>
+                      {isEditing && (
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Nama Lengkap - In-place editable */}
+                  <div className="sm:col-span-2">
+                    {isEditing ? (
+                      <>
+                        <label
+                          htmlFor="profile-nama"
+                          className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                        >
+                          Nama Lengkap
+                        </label>
+                        <div className="relative">
+                          <UserRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            id="profile-nama"
+                            type="text"
+                            autoComplete="name"
+                            required
+                            maxLength={255}
+                            placeholder="Masukkan nama lengkap"
+                            value={nama}
+                            onChange={(e) => setNama(e.target.value)}
+                            disabled={isSaving}
+                            className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                          />
+                        </div>
+                      </>
                     ) : (
-                      <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                      <>
+                        <span className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700">
+                          Nama Lengkap
+                        </span>
+                        <div className="flex min-h-[42px] sm:min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-900 break-words">
+                          <UserRound className="h-4 w-4 shrink-0 text-slate-400" />
+                          <span>{user?.nama || "—"}</span>
+                        </div>
+                      </>
                     )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Divider */}
+              <hr className="border-slate-100" />
+
+              {/* Kelompok 2: Informasi Kontak */}
+              <div>
+                <div className="mb-3 flex items-center gap-2">
+                  <Phone className="h-4 w-4 text-[#7A0C0C]" />
+                  <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
+                    Informasi Kontak
+                  </h2>
+                </div>
+
+                <div className="grid gap-3.5 sm:gap-4 sm:grid-cols-2">
+                  {/* Alamat Email - In-place editable */}
+                  <div>
+                    {isEditing ? (
+                      <>
+                        <label
+                          htmlFor="profile-email"
+                          className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                        >
+                          Alamat Email
+                        </label>
+                        <div className="relative">
+                          <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            id="profile-email"
+                            type="email"
+                            autoComplete="email"
+                            required
+                            placeholder="nama@email.com"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            disabled={isSaving}
+                            className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700">
+                          Alamat Email
+                        </span>
+                        <div className="flex min-h-[42px] sm:min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-900 break-all">
+                          <Mail className="h-4 w-4 shrink-0 text-slate-400" />
+                          <span>{user?.email || "Belum diisi"}</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Nomor Handphone - In-place editable */}
+                  <div>
+                    {isEditing ? (
+                      <>
+                        <label
+                          htmlFor="profile-phone"
+                          className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                        >
+                          Nomor Handphone / WhatsApp
+                        </label>
+                        <div className="relative">
+                          <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                          <input
+                            id="profile-phone"
+                            type="tel"
+                            autoComplete="tel"
+                            required
+                            maxLength={20}
+                            placeholder="081234567890"
+                            value={noHandphone}
+                            onChange={(e) => setNoHandphone(e.target.value)}
+                            disabled={isSaving}
+                            className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700">
+                          Nomor Handphone / WhatsApp
+                        </span>
+                        <div className="flex min-h-[42px] sm:min-h-[44px] items-center gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-900">
+                          <Phone className="h-4 w-4 shrink-0 text-slate-400" />
+                          <span>{user?.no_handphone || "Belum diisi"}</span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Divider */}
+              <hr className="border-slate-100" />
+
+              {/* Kelompok 3: Keamanan Akun (Kata Sandi) */}
+              <div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-[#7A0C0C]" />
+                    <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
+                      Keamanan Akun
+                    </h2>
+                  </div>
+                  {isEditing && (
+                    <span className="text-[11px] text-slate-400">
+                      Opsional, kosongkan jika tidak ingin mengubah kata sandi
+                    </span>
+                  )}
+                </div>
+
+                {isEditing ? (
+                  <div className="space-y-3.5 sm:space-y-4">
+                    <div>
+                      <label
+                        htmlFor="current-password"
+                        className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                      >
+                        Kata Sandi Saat Ini
+                      </label>
+                      <div className="relative">
+                        <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <input
+                          id="current-password"
+                          type={showCurrentPassword ? "text" : "password"}
+                          autoComplete="current-password"
+                          placeholder="Masukkan kata sandi saat ini"
+                          value={currentPassword}
+                          onChange={(e) => setCurrentPassword(e.target.value)}
+                          disabled={isSaving}
+                          className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-10 pr-11 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCurrentPassword((prev) => !prev)}
+                          className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                          aria-label={
+                            showCurrentPassword
+                              ? "Sembunyikan kata sandi saat ini"
+                              : "Tampilkan kata sandi saat ini"
+                          }
+                        >
+                          {showCurrentPassword ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3.5 sm:gap-4 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor="new-password"
+                          className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                        >
+                          Kata Sandi Baru
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="new-password"
+                            type={showNewPassword ? "text" : "password"}
+                            autoComplete="new-password"
+                            minLength={6}
+                            placeholder="Minimal 6 karakter"
+                            value={newPassword}
+                            onChange={(e) => setNewPassword(e.target.value)}
+                            disabled={isSaving}
+                            className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-11 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowNewPassword((prev) => !prev)}
+                            className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                            aria-label={
+                              showNewPassword
+                                ? "Sembunyikan kata sandi baru"
+                                : "Tampilkan kata sandi baru"
+                            }
+                          >
+                            {showNewPassword ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="confirm-password"
+                          className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
+                        >
+                          Konfirmasi Kata Sandi Baru
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="confirm-password"
+                            type={showConfirmPassword ? "text" : "password"}
+                            autoComplete="new-password"
+                            minLength={6}
+                            placeholder="Ulangi kata sandi baru"
+                            value={passwordConfirmation}
+                            onChange={(e) => setPasswordConfirmation(e.target.value)}
+                            disabled={isSaving}
+                            className="h-[42px] sm:h-11 w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-11 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowConfirmPassword((prev) => !prev)}
+                            className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+                            aria-label={
+                              showConfirmPassword
+                                ? "Sembunyikan konfirmasi kata sandi baru"
+                                : "Tampilkan konfirmasi kata sandi baru"
+                            }
+                          >
+                            {showConfirmPassword ? (
+                              <EyeOff className="h-4 w-4" />
+                            ) : (
+                              <Eye className="h-4 w-4" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <span className="mb-1.5 block text-xs sm:text-sm font-medium text-slate-700">
+                      Kata Sandi
+                    </span>
+                    <div className="flex min-h-[42px] sm:min-h-[44px] items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-2 text-xs sm:text-sm text-slate-900">
+                      <div className="flex items-center gap-2.5">
+                        <KeyRound className="h-4 w-4 shrink-0 text-slate-400" />
+                        <span className="tracking-widest font-semibold text-slate-700">
+                          ••••••••
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-medium text-slate-400">
+                        Terenkripsi
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer Aksi Card Utama */}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 sm:px-7 sm:py-4">
+              <p className="text-[11px] sm:text-xs text-slate-500">
+                {isEditing
+                  ? "Nomor identitas (NIM/NIP) dan jenis akun bersifat permanen."
+                  : "Klik Ubah Data untuk memperbarui profil atau kata sandi Anda."}
+              </p>
+
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5 shrink-0">
+                {isEditing ? (
+                  <>
+                    <button
+                      key="btn-cancel-edit"
+                      type="button"
+                      onClick={handleCancelEdit}
+                      disabled={isSaving}
+                      className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      key="btn-save-profile"
+                      type="submit"
+                      disabled={isSaving}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#7A0C0C] px-5 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#650909] disabled:opacity-60 cursor-pointer"
+                    >
+                      {isSaving ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4" />
+                      )}
+                      {isSaving ? "Menyimpan..." : "Simpan"}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    key="btn-enter-edit"
+                    type="button"
+                    onClick={handleEnterEditMode}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#7A0C0C] px-5 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#650909] cursor-pointer"
+                  >
+                    <Pencil className="h-4 w-4" />
+                    Ubah Data
                   </button>
-                </div>
+                )}
               </div>
-
-              <div className="grid gap-3 sm:gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="new-password"
-                    className="mb-1 sm:mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
-                  >
-                    Kata Sandi Baru
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="new-password"
-                      type={showNewPassword ? "text" : "password"}
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      placeholder="Minimal 6 karakter"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="h-9 sm:h-11 w-full rounded-lg border border-slate-300 px-3 pr-9 sm:pr-10 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword((prev) => !prev)}
-                      className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 p-1 sm:p-0 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      aria-label={showNewPassword ? "Sembunyikan kata sandi baru" : "Tampilkan kata sandi baru"}
-                    >
-                      {showNewPassword ? (
-                        <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="confirm-password"
-                    className="mb-1 sm:mb-1.5 block text-xs sm:text-sm font-medium text-slate-700"
-                  >
-                    Konfirmasi Kata Sandi Baru
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="confirm-password"
-                      type={showConfirmPassword ? "text" : "password"}
-                      autoComplete="new-password"
-                      required
-                      minLength={6}
-                      placeholder="Ulangi kata sandi baru"
-                      value={passwordConfirmation}
-                      onChange={(e) => setPasswordConfirmation(e.target.value)}
-                      className="h-9 sm:h-11 w-full rounded-lg border border-slate-300 px-3 pr-9 sm:pr-10 text-xs sm:text-sm text-slate-900 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
-                      className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 p-1 sm:p-0 text-slate-400 hover:text-slate-600 cursor-pointer"
-                      aria-label={
-                        showConfirmPassword ? "Sembunyikan konfirmasi kata sandi" : "Tampilkan konfirmasi kata sandi"
-                      }
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      ) : (
-                        <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-1 sm:pt-2">
-                <button
-                  type="submit"
-                  disabled={passwordLoading}
-                  className="inline-flex w-full sm:w-auto h-9 sm:h-11 items-center justify-center gap-1.5 sm:gap-2 rounded-lg bg-[#7A0C0C] px-4 sm:px-5 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#600909] disabled:opacity-60 cursor-pointer"
-                >
-                  <KeyRound className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  {passwordLoading ? "Menyimpan..." : "Ubah Kata Sandi"}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
+            </div>
+          </form>
+        </section>
       </main>
 
-      {/* Modal Alert / Konfirmasi Perubahan Data */}
-      {confirmModal.isOpen && (
+      {/* Popup / Modal Konfirmasi Simpan Perubahan */}
+      {isConfirmOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4 backdrop-blur-xs"
+          onClick={() => {
+            if (!isSaving) setIsConfirmOpen(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-4 backdrop-blur-xs"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-modal-title"
           aria-describedby="confirm-modal-desc"
         >
-          <div className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-5 sm:py-4">
-              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <div className="grid h-8 w-8 sm:h-9 sm:w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700">
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-sm sm:max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3.5 sm:px-5 sm:py-4">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700">
                   <AlertTriangle className="h-4 w-4 sm:h-5 sm:w-5" />
                 </div>
-                <h3 id="confirm-modal-title" className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
-                  {confirmModal.title}
+                <h3
+                  id="confirm-modal-title"
+                  className="text-sm sm:text-base font-bold text-slate-900 leading-snug"
+                >
+                  Konfirmasi Simpan Perubahan
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setConfirmModal({ isOpen: false })}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0 cursor-pointer"
+                onClick={() => setIsConfirmOpen(false)}
+                disabled={isSaving}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition-colors hover:bg-slate-200 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
                 aria-label="Tutup dialog konfirmasi"
               >
-                <X className="h-4 w-4 sm:h-5 sm:w-5" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="p-4 sm:p-5">
-              <p id="confirm-modal-desc" className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                {confirmModal.description}
+              <p
+                id="confirm-modal-desc"
+                className="text-xs sm:text-sm text-slate-600 leading-relaxed"
+              >
+                Apakah Anda yakin ingin menyimpan perubahan data ini?
               </p>
 
-              {confirmModal.changes && confirmModal.changes.length > 0 && (
-                <div className="mt-3 sm:mt-4 space-y-2 sm:space-y-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-3.5 text-[11px] sm:text-xs">
-                  {confirmModal.changes.map((item) => (
-                    <div key={item.label} className="space-y-0.5">
-                      <span className="font-semibold text-slate-700">{item.label}:</span>
-                      <div className="flex flex-wrap items-center gap-1.5 text-slate-600 break-all">
-                        <span className="line-through text-slate-400">{item.oldValue}</span>
-                        <span>→</span>
-                        <span className="font-semibold text-slate-900">{item.newValue}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="mt-4 sm:mt-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5">
+              <div className="mt-5 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setConfirmModal({ isOpen: false })}
-                  className="h-9 sm:h-10 rounded-lg border border-slate-300 bg-white px-4 text-xs sm:text-sm font-medium text-slate-700 transition hover:bg-slate-50 cursor-pointer"
+                  onClick={() => setIsConfirmOpen(false)}
+                  disabled={isSaving}
+                  className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="button"
-                  onClick={
-                    confirmModal.type === "profile" ? executeProfileUpdate : executePasswordChange
-                  }
-                  className="h-9 sm:h-10 rounded-lg bg-[#7A0C0C] px-4 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#600909] cursor-pointer"
+                  onClick={executeSaveChanges}
+                  disabled={isSaving}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#7A0C0C] px-5 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#650909] disabled:opacity-60 cursor-pointer"
                 >
-                  Ya, Saya Yakin
+                  {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isSaving ? "Menyimpan..." : "Yakin"}
                 </button>
               </div>
             </div>

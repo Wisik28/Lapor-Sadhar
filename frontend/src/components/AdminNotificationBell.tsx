@@ -20,6 +20,7 @@ import {
   adminNotificationApi,
   type AdminNotificationItem,
 } from "@/lib/api";
+import { getAuthToken } from "@/lib/auth";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { formatUserFriendlyError, isAbortError } from "@/lib/networkError";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
@@ -129,7 +130,7 @@ export default function AdminNotificationBell({
 
   const fetchNotifications = useCallback(
     async (options?: { force?: boolean; silent?: boolean }) => {
-      if (typeof window === "undefined" || !localStorage.getItem("admin_token")) {
+      if (typeof window === "undefined" || !getAuthToken(true)) {
         setLoading(false);
         return;
       }

@@ -1,5 +1,6 @@
 // Client API untuk Dashboard Prioritas (Mendukung Admin & Pelapor)
 
+import { getAuthToken, resolveAuthScope } from './auth';
 import {
   extractResponseErrorMessage,
   safeFetch,
@@ -7,9 +8,14 @@ import {
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 
+function isAdminPriorityScope(): boolean {
+  return typeof window !== "undefined" && resolveAuthScope() === "admin";
+}
+
 function getPriorityAuthHeaders() {
+  const isAdminScope = isAdminPriorityScope();
   const token = typeof window !== "undefined"
-    ? (localStorage.getItem("admin_token") || localStorage.getItem("auth_token"))
+    ? getAuthToken(isAdminScope)
     : null;
   return {
     "Content-Type": "application/json",
@@ -19,7 +25,7 @@ function getPriorityAuthHeaders() {
 }
 
 function getPriorityEndpointPrefix() {
-  if (typeof window !== "undefined" && localStorage.getItem("admin_token")) {
+  if (isAdminPriorityScope() && getAuthToken(true)) {
     return "admin/priority";
   }
   return "priority";

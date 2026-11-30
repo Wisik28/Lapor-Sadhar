@@ -9,14 +9,19 @@ export default function Home() {
   const router = useRouter();
 
   useEffect(() => {
-    const user = getCurrentAuthUser();
-
-    if (!user || !isAuthenticated()) {
-      router.replace('/login');
+    const pelapor = getCurrentAuthUser('user');
+    if (pelapor && isAuthenticated('user')) {
+      router.replace('/buat-laporan');
       return;
     }
 
-    router.replace(user.role === 'Admin' ? getAdminHomeRoute(user) : '/buat-laporan');
+    const admin = getCurrentAuthUser('admin');
+    if (admin && isAuthenticated('admin')) {
+      router.replace(getAdminHomeRoute(admin));
+      return;
+    }
+
+    router.replace('/login');
   }, [router]);
 
   return (

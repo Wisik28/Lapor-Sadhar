@@ -87,10 +87,11 @@ class PriorityRejectedExclusionTest extends TestCase
         });
     }
 
-    public function test_rejected_reports_are_excluded_from_priority_dashboard_across_fallback_and_sql_paths_but_remain_in_admin_dashboard(): void
+    public function test_rejected_and_completed_reports_are_excluded_from_priority_dashboard_across_fallback_and_sql_paths_but_remain_in_admin_laporan(): void
     {
         $this->app->make(AdminSeeder::class)->run();
         $bps1Token = $this->createAdminToken('kepala_bagian_bps_1');
+        $blu2Token = $this->createAdminToken('kepala_bagian_blu_2');
         $wr2Token = $this->createAdminToken('wakil_rektor_ii');
         $nim = $this->createPelapor('235314801');
 
@@ -100,37 +101,38 @@ class PriorityRejectedExclusionTest extends TestCase
         $ditolakBps1 = $this->createLaporanWithLatestStatus($nim, 'Ditolak', 'Fasilitas', 'Kampus 1', 'Kampus I, Kelas 103');
         $ditolakBlu2 = $this->createLaporanWithLatestStatus($nim, 'Ditolak', 'Kebersihan', 'Kampus 2', 'Kampus II, Toilet');
 
-        // 1. Sebelum priority:backfill (jalur fallback read-only)
+        // 1. Sebelum priority:backfill (jalur fallback read-only) -> Selesai & Ditolak dikecualikan
         $wr2PriorityFallback = $this->withToken($wr2Token)
             ->getJson('/api/admin/priority/reports')
             ->assertOk();
         $wr2IdsFallback = array_column($wr2PriorityFallback->json('data'), 'id_laporan');
         sort($wr2IdsFallback);
-        $this->assertSame([$terkirim->id_laporan, $proses->id_laporan, $selesai->id_laporan], $wr2IdsFallback);
-        $this->assertSame(3, $wr2PriorityFallback->json('summary.total_laporan'));
+        $this->assertSame([$terkirim->id_laporan, $proses->id_laporan], $wr2IdsFallback);
+        $this->assertSame(2, $wr2PriorityFallback->json('summary.total_laporan'));
 
         $bps1PriorityFallback = $this->withToken($bps1Token)
             ->getJson('/api/admin/priority/reports')
             ->assertOk();
         $bps1IdsFallback = array_column($bps1PriorityFallback->json('data'), 'id_laporan');
-        sort($bps1IdsFallback);
-        $this->assertSame([$terkirim->id_laporan, $selesai->id_laporan], $bps1IdsFallback);
+        $this->assertSame([$terkirim->id_laporan], $bps1IdsFallback);
 
         $publicPriorityFallback = $this->getJson('/api/priority/reports')->assertOk();
         $publicIdsFallback = array_column($publicPriorityFallback->json('data'), 'id_laporan');
+        $this->assertNotContains($selesai->id_laporan, $publicIdsFallback);
         $this->assertNotContains($ditolakBps1->id_laporan, $publicIdsFallback);
         $this->assertNotContains($ditolakBlu2->id_laporan, $publicIdsFallback);
 
         $this->withToken($wr2Token)
             ->getJson('/api/admin/priority/summary')
             ->assertOk()
-            ->assertJsonPath('data.total_laporan', 3);
+            ->assertJsonPath('data.total_laporan', 2);
 
-        // Tabel Dashboard biasa (/api/admin/laporan) TETAP menampilkan seluruh laporan termasuk yang Ditolak
+        // Endpoint /api/admin/laporan tetap memuat seluruh laporan (untuk kebutuhan Riwayat & Rekap)
         $dashboardIds = array_column(
             $this->withToken($wr2Token)->getJson('/api/admin/laporan')->assertOk()->json('data'),
             'id_laporan'
         );
+        $this->assertContains($selesai->id_laporan, $dashboardIds);
         $this->assertContains($ditolakBps1->id_laporan, $dashboardIds);
         $this->assertContains($ditolakBlu2->id_laporan, $dashboardIds);
         $this->assertCount(5, $dashboardIds);
@@ -143,9 +145,9 @@ class PriorityRejectedExclusionTest extends TestCase
             ->assertOk();
         $wr2IdsSql = array_column($wr2PrioritySql->json('data'), 'id_laporan');
         sort($wr2IdsSql);
-        $this->assertSame([$terkirim->id_laporan, $proses->id_laporan, $selesai->id_laporan], $wr2IdsSql);
-        $this->assertSame(3, $wr2PrioritySql->json('total'));
-        $this->assertSame(3, $wr2PrioritySql->json('summary.total_laporan'));
+        $this->assertSame([$terkirim->id_laporan, $proses->id_laporan], $wr2IdsSql);
+        $this->assertSame(2, $wr2PrioritySql->json('total'));
+        $this->assertSame(2, $wr2PrioritySql->json('summary.total_laporan'));
 
         $this->withToken($wr2Token)
             ->getJson('/api/admin/priority/reports?status=Ditolak')
@@ -153,17 +155,23 @@ class PriorityRejectedExclusionTest extends TestCase
             ->assertJsonPath('total', 0)
             ->assertJsonCount(0, 'data');
 
+        $this->withToken($wr2Token)
+            ->getJson('/api/admin/priority/reports?status=Selesai')
+            ->assertOk()
+            ->assertJsonPath('total', 0)
+            ->assertJsonCount(0, 'data');
+
         $this->withToken($bps1Token)
             ->getJson('/api/admin/priority/summary')
             ->assertOk()
-            ->assertJsonPath('data.total_laporan', 2);
+            ->assertJsonPath('data.total_laporan', 1);
 
         $this->getJson('/api/priority/summary')
             ->assertOk()
-            ->assertJsonPath('data.total_laporan', 3);
+            ->assertJsonPath('data.total_laporan', 2);
 
-        // 3. Laporan yang awalnya aktif langsung hilang dari Dashboard Prioritas ketika statusnya diubah menjadi Ditolak,
-        // namun tetap tampil pada Dashboard biasa (/api/admin/laporan)
+        // 3. Laporan yang awalnya aktif langsung hilang dari Dashboard Prioritas ketika statusnya diubah menjadi Ditolak atau Selesai,
+        // namun tetap tersedia pada /api/admin/laporan untuk halaman Riwayat
         $this->withToken($bps1Token)
             ->patchJson("/api/admin/laporan/{$terkirim->id_laporan}/status", [
                 'status_laporan'  => 'Ditolak',
@@ -175,13 +183,31 @@ class PriorityRejectedExclusionTest extends TestCase
             $this->withToken($bps1Token)->getJson('/api/admin/priority/reports')->assertOk()->json('data'),
             'id_laporan'
         );
-        $this->assertSame([$selesai->id_laporan], $afterRejectPriorityIds);
+        $this->assertSame([], $afterRejectPriorityIds);
+
+        $this->withToken($blu2Token)
+            ->patchJson("/api/admin/laporan/{$proses->id_laporan}/status", [
+                'status_laporan'  => 'Selesai',
+                'pesan_tanggapan' => 'Kebersihan sudah ditangani.',
+            ])
+            ->assertOk();
+
+        $afterCompletePriorityIds = array_column(
+            $this->withToken($wr2Token)->getJson('/api/admin/priority/reports')->assertOk()->json('data'),
+            'id_laporan'
+        );
+        $this->assertSame([], $afterCompletePriorityIds);
+        $this->withToken($wr2Token)
+            ->getJson('/api/admin/priority/summary')
+            ->assertOk()
+            ->assertJsonPath('data.total_laporan', 0);
 
         $afterRejectDashboardIds = array_column(
             $this->withToken($bps1Token)->getJson('/api/admin/laporan')->assertOk()->json('data'),
             'id_laporan'
         );
         $this->assertContains($terkirim->id_laporan, $afterRejectDashboardIds);
+        $this->assertContains($selesai->id_laporan, $afterRejectDashboardIds);
         $this->assertContains($ditolakBps1->id_laporan, $afterRejectDashboardIds);
     }
 }

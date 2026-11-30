@@ -6,7 +6,10 @@ const STORAGE_KEY = "lapor_sadhar_admin_notif_ping";
 export type NotificationSyncReason =
   | "laporan_baru"
   | "revisi_laporan"
-  | "read_updated";
+  | "read_updated"
+  | "status_updated"
+  | "kategori_transferred"
+  | "laporan_deleted";
 
 export function emitAdminNotificationSync(reason: NotificationSyncReason): void {
   if (typeof window === "undefined") return;

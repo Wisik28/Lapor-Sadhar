@@ -18,13 +18,14 @@ import {
 } from "@/lib/adminSeenReports";
 import { getFotoList, getFotoUrl, getThumbnailFotoUrl } from "@/lib/laporanPhoto";
 import { LOKASI_KAMPUS_OPTIONS, resolveLokasiKampus } from "@/lib/laporanCampus";
+import { isActiveLaporanStatus } from "@/lib/laporanStatus";
+import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import {
   getReporterIdentityLabel,
   resolveReporterRoleLabel,
 } from "@/lib/reporterIdentity";
 import {
   KATEGORI_LAPORAN_OPTIONS,
-  canAdminManageLaporan,
   getKategoriTextColorClass,
   getTransferTarget,
   isCampusScopedAdmin,
@@ -33,10 +34,6 @@ import {
   normalizeKategoriLaporan,
   resolveAdminUnit,
 } from "@/lib/admin-positions";
-import {
-  DeleteRejectedReportModal,
-  type DeleteRejectedReportTarget,
-} from "@/components/DeleteRejectedReportModal";
 import { useDebounce } from "@/hooks/useDebounce";
 import {
   Inbox,
@@ -56,7 +53,6 @@ import {
   ArrowRightLeft,
   Loader2,
   Send,
-  Trash2,
 } from "lucide-react";
 
 // Tipe Data Status Laporan di Dashboard
@@ -337,8 +333,6 @@ export default function AdminDashboardPage() {
   const [transferLoading, setTransferLoading] = useState(false);
   const [transferError, setTransferError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
-  const [deleteTarget, setDeleteTarget] =
-    useState<DeleteRejectedReportTarget | null>(null);
 
   // State Laporan "Terkirim" yang Sudah Pernah Dibuka oleh Admin
   const adminSeenKey = useMemo(() => resolveAdminSeenKey(authUser), [authUser]);
@@ -388,25 +382,13 @@ export default function AdminDashboardPage() {
     setIsTransferOpen(false);
     setTransferNote("");
     setTransferError(null);
-    setDeleteTarget(null);
   }, [transferLoading]);
 
   const canTransferSelected = Boolean(
     !isReadOnly &&
       transferTarget &&
       selectedReport &&
-      selectedReport.status !== "Selesai" &&
-      selectedReport.status !== "Ditolak"
-  );
-
-  const canDeleteSelected = Boolean(
-    selectedReport &&
-      selectedReport.status === "Ditolak" &&
-      canAdminManageLaporan(authUser, {
-        kategori_laporan: selectedReport.kategori,
-        lokasi_kampus: selectedReport.kampus,
-        lokasi: selectedReport.lokasi,
-      })
+      isActiveLaporanStatus(selectedReport.status)
   );
 
   // Authenticated Admin User
@@ -421,9 +403,11 @@ export default function AdminDashboardPage() {
   }, [authUser]);
 
   // ── Fetch Data Laporan dari Database ──
-  const fetchReports = useCallback(async () => {
-    setLoadingReports(true);
-    setFetchError(null);
+  const fetchReports = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingReports(true);
+      setFetchError(null);
+    }
     try {
       const res = await adminLaporanApi.getAll();
       const rawData: RawLaporanApiItem[] = Array.isArray(res)
@@ -473,16 +457,31 @@ export default function AdminDashboardPage() {
       });
 
       setReports(mapped);
+      setFetchError(null);
+
+      // Sinkronkan modal detail bila status laporan berubah (atau tutup otomatis jika berpindah ke Riwayat)
+      setSelectedReport((prev) => {
+        if (!prev) return null;
+        const updated = mapped.find((item) => item.idRaw === prev.idRaw);
+        if (!updated || !isActiveLaporanStatus(updated.status)) {
+          return null;
+        }
+        return updated;
+      });
     } catch (err: unknown) {
-      setFetchError(
-        formatUserFriendlyError(
-          err,
-          "load",
-          "Gagal memuat data laporan. Silakan coba lagi."
-        )
-      );
+      if (!silent) {
+        setFetchError(
+          formatUserFriendlyError(
+            err,
+            "load",
+            "Gagal memuat data laporan. Silakan coba lagi."
+          )
+        );
+      }
     } finally {
-      setLoadingReports(false);
+      if (!silent) {
+        setLoadingReports(false);
+      }
     }
   }, []);
 
@@ -497,8 +496,26 @@ export default function AdminDashboardPage() {
         void fetchReports();
       }
     });
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void fetchReports(true);
+      }
+    };
+
+    const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
+      if (reason === "read_updated") return;
+      void fetchReports(true);
+    });
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
     return () => {
       active = false;
+      unsubscribeSync();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
     };
   }, [authLoading, authUser, isReadOnly, fetchReports]);
 
@@ -539,9 +556,14 @@ export default function AdminDashboardPage() {
     }
   }, [selectedReport, transferTarget, transferNote, fetchReports]);
 
-  // Filter Data Laporan Sesuai Periode Tanggal, Bulan & Tahun serta Filter Tabel
+  // Pemisahan dinamis: Dashboard hanya menampilkan laporan aktif (Terkirim, Diverifikasi, Diproses)
+  const activeReports = useMemo(() => {
+    return reports.filter((item) => isActiveLaporanStatus(item.status));
+  }, [reports]);
+
+  // Filter Data Laporan Aktif Sesuai Periode Tanggal, Bulan & Tahun serta Filter Tabel
   const filteredReports = useMemo(() => {
-    return reports.filter((item) => {
+    return activeReports.filter((item) => {
       // 1. Filter Periode (Tanggal, Bulan & Tahun pada item.tanggal YYYY-MM-DD)
       const [itemYear, itemMonth, itemDay] = item.tanggal.split("-");
       const matchesDay =
@@ -600,7 +622,7 @@ export default function AdminDashboardPage() {
       );
     });
   }, [
-    reports,
+    activeReports,
     selectedDay,
     selectedMonth,
     selectedYear,
@@ -614,9 +636,9 @@ export default function AdminDashboardPage() {
     seenReportIds,
   ]);
 
-  // Laporan pada periode terpilih (untuk menghitung metrik KPI periode tersebut)
+  // Laporan aktif pada periode terpilih (untuk menghitung metrik KPI laporan aktif periode tersebut)
   const periodReports = useMemo(() => {
-    return reports.filter((item) => {
+    return activeReports.filter((item) => {
       const [itemYear, itemMonth, itemDay] = item.tanggal.split("-");
       const matchesDay =
         selectedDay === "Semua" || itemDay === selectedDay;
@@ -626,11 +648,12 @@ export default function AdminDashboardPage() {
         selectedYear === "Semua" || itemYear === selectedYear;
       return matchesDay && matchesMonth && matchesYear;
     });
-  }, [reports, selectedDay, selectedMonth, selectedYear]);
+  }, [activeReports, selectedDay, selectedMonth, selectedYear]);
 
   // Hitung Data Pagination
   const totalPages = Math.ceil(filteredReports.length / itemsPerPage) || 1;
-  const startIndex = (currentPage - 1) * itemsPerPage;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * itemsPerPage;
   const currentReports = filteredReports.slice(
     startIndex,
     startIndex + itemsPerPage
@@ -649,7 +672,7 @@ export default function AdminDashboardPage() {
     setCurrentPage(1);
   };
 
-  // Ringkasan KPI Counts pada Periode yang Dipilih
+  // Ringkasan KPI Counts Laporan Aktif pada Periode yang Dipilih
   const totalPeriodCount = periodReports.length;
   const terkirimCount = periodReports.filter((r) => r.status === "Terkirim").length;
   const unreadTerkirimCount = useMemo(
@@ -663,8 +686,6 @@ export default function AdminDashboardPage() {
     (r) => r.status === "Diverifikasi"
   ).length;
   const diprosesCount = periodReports.filter((r) => r.status === "Diproses").length;
-  const ditolakCount = periodReports.filter((r) => r.status === "Ditolak").length;
-  const selesaiCount = periodReports.filter((r) => r.status === "Selesai").length;
 
   const periodLabel = useMemo(() => {
     if (selectedDay === "Semua" && selectedMonth === "Semua" && selectedYear === "Semua") {
@@ -727,7 +748,7 @@ export default function AdminDashboardPage() {
             {fetchError && (
               <NetworkErrorAlert
                 message={fetchError}
-                onRetry={fetchReports}
+                onRetry={() => void fetchReports()}
                 retrying={loadingReports}
                 onDismiss={() => setFetchError(null)}
               />
@@ -752,18 +773,18 @@ export default function AdminDashboardPage() {
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* 3. KARTU RINGKASAN STATUS (TOTAL LAPORAN PERIODE + 5 STATUS) */}
+            {/* 3. KARTU RINGKASAN STATUS LAPORAN AKTIF (TOTAL AKTIF + 3 STATUS) */}
             {/* ------------------------------------------------------------- */}
             <section
-              aria-label="Kartu Ringkasan KPI"
-              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-3.5"
+              aria-label="Kartu Ringkasan Laporan Aktif"
+              className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
             >
-              {/* Card 1: TOTAL LAPORAN PERIODE */}
-              <div className="col-span-2 sm:col-span-1 bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
+              {/* Card 1: TOTAL LAPORAN AKTIF PERIODE */}
+              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                      Total Laporan
+                      Total Laporan Aktif
                     </p>
                     <h3 className="text-2xl sm:text-3xl font-extrabold text-gray-900 mt-1.5 tracking-tight">
                       {totalPeriodCount}
@@ -776,7 +797,7 @@ export default function AdminDashboardPage() {
                 <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between text-[11px]">
                   <span className="text-gray-400 truncate">Periode ini</span>
                   <span className="inline-flex items-center text-gray-700 font-bold shrink-0">
-                    100% Masuk
+                    100% Aktif
                   </span>
                 </div>
               </div>
@@ -797,7 +818,7 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
                 <div className="mt-3 pt-2.5 border-t border-blue-50 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400 truncate">Baru</span>
+                  <span className="text-gray-400 truncate">Belum ditangani</span>
                   <span className="inline-flex items-center text-blue-600 font-bold shrink-0">
                     {totalPeriodCount > 0
                       ? Math.round((terkirimCount / totalPeriodCount) * 100)
@@ -858,58 +879,6 @@ export default function AdminDashboardPage() {
                   </span>
                 </div>
               </div>
-
-              {/* Card 5: Ditolak */}
-              <div className="bg-white rounded-2xl p-4 border border-red-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-red-600 uppercase tracking-wider">
-                      Ditolak
-                    </p>
-                    <h3 className="text-2xl sm:text-3xl font-extrabold text-red-600 mt-1.5 tracking-tight">
-                      {ditolakCount}
-                    </h3>
-                  </div>
-                  <div className="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center text-red-600 group-hover:scale-105 transition-transform shrink-0">
-                    <AlertCircle className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="mt-3 pt-2.5 border-t border-red-50 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400 truncate">Batal</span>
-                  <span className="inline-flex items-center text-red-600 font-bold shrink-0">
-                    {totalPeriodCount > 0
-                      ? Math.round((ditolakCount / totalPeriodCount) * 100)
-                      : 0}
-                    %
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 6: Selesai */}
-              <div className="bg-white rounded-2xl p-4 border border-emerald-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider">
-                      Selesai
-                    </p>
-                    <h3 className="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-1.5 tracking-tight">
-                      {selesaiCount}
-                    </h3>
-                  </div>
-                  <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-[#10B981] group-hover:scale-105 transition-transform shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="mt-3 pt-2.5 border-t border-emerald-50 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400 truncate">Tuntas</span>
-                  <span className="inline-flex items-center text-emerald-600 font-bold shrink-0">
-                    {totalPeriodCount > 0
-                      ? Math.round((selesaiCount / totalPeriodCount) * 100)
-                      : 0}
-                    %
-                  </span>
-                </div>
-              </div>
             </section>
 
             {/* ------------------------------------------------------------- */}
@@ -925,7 +894,7 @@ export default function AdminDashboardPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                   <div>
                     <h2 className="text-base sm:text-lg font-bold text-gray-900 leading-tight">
-                      Daftar Seluruh Laporan Civitas Kampus
+                      Daftar Laporan Aktif Civitas Kampus
                     </h2>
                   </div>
 
@@ -984,7 +953,7 @@ export default function AdminDashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={fetchReports}
+                      onClick={() => void fetchReports()}
                       disabled={loadingReports}
                       title="Perbarui data dari database"
                       className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-100 text-xs font-semibold text-gray-700 hover:text-gray-900 transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
@@ -1073,7 +1042,7 @@ export default function AdminDashboardPage() {
                       </div>
                     )}
 
-                    {/* Filter Status Laporan */}
+                    {/* Filter Status Laporan Aktif */}
                     <div className="w-full sm:w-auto">
                       <select
                         value={filterStatus}
@@ -1081,15 +1050,13 @@ export default function AdminDashboardPage() {
                           setFilterStatus(e.target.value);
                           setCurrentPage(1);
                         }}
-                        aria-label="Filter berdasarkan status laporan"
+                        aria-label="Filter berdasarkan status laporan aktif"
                         className="w-full sm:w-auto min-h-[44px] px-3.5 py-2 rounded-xl border border-gray-200 bg-white text-xs sm:text-sm font-medium text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#7A0C0C] transition-colors cursor-pointer"
                       >
-                        <option value="Semua">Semua Status</option>
+                        <option value="Semua">Semua Status Aktif</option>
                         <option value="Terkirim">Terkirim</option>
                         <option value="Diverifikasi">Diverifikasi</option>
                         <option value="Diproses">Diproses</option>
-                        <option value="Ditolak">Ditolak</option>
-                        <option value="Selesai">Selesai</option>
                       </select>
                     </div>
 
@@ -1226,7 +1193,7 @@ export default function AdminDashboardPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#7A0C0C]" />
                   <span className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                    Tabel Daftar Laporan
+                    Tabel Daftar Laporan Aktif
                   </span>
                   <span className="text-xs text-gray-400">• {periodLabel}</span>
                   {unreadTerkirimCount > 0 && (
@@ -1353,18 +1320,24 @@ export default function AdminDashboardPage() {
                     <AlertCircle className="w-6 h-6" />
                   </div>
                   <h3 className="text-sm sm:text-base font-bold text-gray-800">
-                    Tidak ada laporan yang sesuai kriteria
+                    {activeReports.length === 0
+                      ? "Tidak ada laporan aktif saat ini"
+                      : "Tidak ada laporan aktif yang sesuai kriteria"}
                   </h3>
                   <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                    Silakan ubah kata kunci pencarian atau reset filter untuk melihat laporan lainnya.
+                    {activeReports.length === 0
+                      ? "Seluruh laporan yang masuk sudah selesai ditangani atau ditolak dan tersimpan di halaman Riwayat Laporan."
+                      : "Silakan ubah kata kunci pencarian atau reset filter untuk melihat laporan aktif lainnya."}
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleResetFilter}
-                    className="mt-2 px-4 py-2 rounded-xl text-xs font-semibold text-[#7A0C0C] bg-[#7A0C0C]/10 hover:bg-[#7A0C0C]/20 transition-colors cursor-pointer"
-                  >
-                    Reset Semua Filter
-                  </button>
+                  {activeReports.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilter}
+                      className="mt-2 px-4 py-2 rounded-xl text-xs font-semibold text-[#7A0C0C] bg-[#7A0C0C]/10 hover:bg-[#7A0C0C]/20 transition-colors cursor-pointer"
+                    >
+                      Reset Semua Filter
+                    </button>
+                  )}
                 </div>
               ) : (
                 <>
@@ -1613,7 +1586,7 @@ export default function AdminDashboardPage() {
                 <div className="text-xs text-gray-500 text-center sm:text-left">
                   Halaman{" "}
                   <span className="font-bold text-gray-800">
-                    {filteredReports.length > 0 ? currentPage : 0}
+                    {filteredReports.length > 0 ? safeCurrentPage : 0}
                   </span>{" "}
                   dari{" "}
                   <span className="font-bold text-gray-800">{totalPages}</span>
@@ -1623,8 +1596,8 @@ export default function AdminDashboardPage() {
                   {/* Tombol Sebelumnya */}
                   <button
                     type="button"
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1 || loadingReports}
+                    onClick={() => setCurrentPage((prev) => Math.max(Math.min(prev, totalPages) - 1, 1))}
+                    disabled={safeCurrentPage === 1 || loadingReports}
                     className="min-h-[44px] min-w-[44px] flex items-center justify-center px-3 py-2 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                     aria-label="Halaman sebelumnya"
                   >
@@ -1642,7 +1615,7 @@ export default function AdminDashboardPage() {
                           onClick={() => setCurrentPage(pageNum)}
                           disabled={loadingReports}
                           className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                            currentPage === pageNum
+                            safeCurrentPage === pageNum
                               ? "bg-[#7A0C0C] text-white shadow-xs"
                               : "bg-white border border-gray-200 text-gray-700 hover:bg-gray-100"
                           }`}
@@ -1657,10 +1630,10 @@ export default function AdminDashboardPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setCurrentPage((prev) => Math.min(prev + 1, totalPages))
+                      setCurrentPage((prev) => Math.min(Math.min(prev, totalPages) + 1, totalPages))
                     }
                     disabled={
-                      currentPage === totalPages ||
+                      safeCurrentPage === totalPages ||
                       totalPages === 0 ||
                       loadingReports
                     }
@@ -1936,24 +1909,7 @@ export default function AdminDashboardPage() {
                   >
                     Tutup
                   </button>
-                  {canDeleteSelected && selectedReport && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDeleteTarget({
-                          id_laporan: selectedReport.idRaw,
-                          deskripsi: selectedReport.deskripsi,
-                          lokasi: selectedReport.lokasi,
-                        })
-                      }
-                      disabled={transferLoading}
-                      className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold transition-colors shadow-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span>Hapus Laporan</span>
-                    </button>
-                  )}
-                  {!isReadOnly && selectedReport.status !== "Ditolak" && (
+                  {!isReadOnly && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1977,25 +1933,6 @@ export default function AdminDashboardPage() {
           )}
         </div>
       )}
-
-      <DeleteRejectedReportModal
-        report={deleteTarget}
-        isOpen={deleteTarget !== null}
-        onClose={() => setDeleteTarget(null)}
-        onDeleted={(deletedId) => {
-          setDeleteTarget(null);
-          setSelectedReport(null);
-          setActivePhotoIndex(null);
-          const nextTotal = Math.max(0, filteredReports.length - 1);
-          setCurrentPage((prev) =>
-            Math.min(prev, Math.max(1, Math.ceil(nextTotal / itemsPerPage)))
-          );
-          setReports((prev) => prev.filter((item) => item.idRaw !== deletedId));
-          setActionSuccess(
-            `Laporan #${formatReportId(deletedId)} yang berstatus Ditolak berhasil dihapus dari sistem.`
-          );
-        }}
-      />
 
       <ImagePreviewModal
         images={(selectedReport?.fotoList ?? []).map(getFotoUrl)}

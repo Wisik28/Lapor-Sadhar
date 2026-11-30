@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     const response = NextResponse.json({ success: true });
 
-    // Set cookies dengan secure flags dan maxAge selaras masa berlaku sesi backend
+    // Set cookies terpisah per scope (pelapor vs admin) agar kedua role dapat aktif bersamaan
     const cookieOptions = {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -36,14 +36,12 @@ export async function POST(request: NextRequest) {
     };
 
     const tokenName = isAdmin ? 'admin_token' : 'auth_token';
-    const otherTokenName = isAdmin ? 'auth_token' : 'admin_token';
-    response.cookies.set(tokenName, token, cookieOptions);
-    response.cookies.delete(otherTokenName);
+    const sessionCookieName = isAdmin ? 'admin_session' : 'user_session';
 
-    // Juga set user_session cookie (bisa dibaca middleware)
-    response.cookies.set('user_session', JSON.stringify(user), {
+    response.cookies.set(tokenName, token, cookieOptions);
+    response.cookies.set(sessionCookieName, JSON.stringify(user), {
       ...cookieOptions,
-      httpOnly: false, // Biar bisa dibaca dari client jika perlu
+      httpOnly: false,
     });
 
     return response;

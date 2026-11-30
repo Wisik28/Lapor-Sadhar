@@ -1,6 +1,12 @@
 // Client API Helper untuk terhubung ke Backend Laravel
 
-import { setAuthSession, clearAuthSession, syncSessionExpiry } from './auth';
+import {
+  setAuthSession,
+  clearAuthSession,
+  getAuthToken,
+  getCurrentAuthUser,
+  updateAuthSessionUser,
+} from './auth';
 import { emitAdminNotificationSync } from './notificationEvents';
 import {
   extractResponseErrorMessage,
@@ -10,6 +16,7 @@ import {
 } from './networkError';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+// const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://10.201.5.148:8000";
 
 function getErrorMessage(
   error: unknown,
@@ -123,7 +130,7 @@ export const authApi = {
 
   async getAdminSession(): Promise<AuthResponse> {
     try {
-      const token = localStorage.getItem("admin_token");
+      const token = getAuthToken(true);
       if (!token) return { status: "error", message: "Sesi admin tidak ditemukan." };
 
       const response = await safeFetch(`${API_BASE_URL}/admin/me`, {
@@ -131,14 +138,12 @@ export const authApi = {
       }, 'load');
       const result = await response.json().catch(() => null);
       if (response.ok && result?.status === "success" && result.user) {
-        localStorage.setItem("user_session", JSON.stringify(result.user));
-        syncSessionExpiry(result.expires_at);
+        await updateAuthSessionUser(result.user, true, result.expires_at);
         return result;
       }
 
       if (response.status === 401 || response.status === 403) {
-        localStorage.removeItem("user_session");
-        localStorage.removeItem("admin_token");
+        await clearAuthSession(true);
       }
       return {
         status: "error",
@@ -151,7 +156,7 @@ export const authApi = {
 
   async adminLogout(): Promise<void> {
     try {
-      const token = localStorage.getItem("admin_token");
+      const token = getAuthToken(true);
       if (token) {
         await fetch(`${API_BASE_URL}/admin/logout`, {
           method: "POST",
@@ -170,7 +175,7 @@ export const authApi = {
     password_confirmation: string;
   }): Promise<AuthResponse> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(true) : null;
       const response = await safeFetch(`${API_BASE_URL}/admin/password`, {
         method: "PUT",
         headers: {
@@ -196,7 +201,7 @@ export const authApi = {
 
   async updateAdminProfile(data: { nama: string }): Promise<AuthResponse> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(true) : null;
       const response = await safeFetch(`${API_BASE_URL}/admin/profile`, {
         method: "PUT",
         headers: {
@@ -221,12 +226,12 @@ export const authApi = {
   },
 
   async requestAdminEmailChange(new_email: string): Promise<AuthResponse> {
-    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+    const token = typeof window !== "undefined" ? getAuthToken(true) : null;
     return this.authenticatedRequest("/admin/email-change/request", { new_email }, token, "Gagal meminta kode verifikasi email admin.");
   },
 
   async confirmAdminEmailChange(code: string): Promise<AuthResponse> {
-    const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+    const token = typeof window !== "undefined" ? getAuthToken(true) : null;
     return this.authenticatedRequest("/admin/email-change/confirm", { code }, token, "Gagal memverifikasi email admin.");
   },
 
@@ -334,7 +339,7 @@ export const authApi = {
 
   async getUserSession(): Promise<AuthResponse> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(false) : null;
       if (!token) return { status: "error", message: "Sesi pengguna tidak ditemukan." };
 
       const response = await safeFetch(`${API_BASE_URL}/profile/me`, {
@@ -342,9 +347,11 @@ export const authApi = {
       }, 'load');
       const result = await response.json().catch(() => null);
       if (response.ok && result?.status === "success" && result.user) {
-        localStorage.setItem("user_session", JSON.stringify(result.user));
-        syncSessionExpiry(result.expires_at);
+        await updateAuthSessionUser(result.user, false, result.expires_at);
         return result;
+      }
+      if (response.status === 401 || response.status === 403) {
+        await clearAuthSession(false);
       }
       return {
         status: "error",
@@ -361,7 +368,7 @@ export const authApi = {
     email?: string;
   }): Promise<AuthResponse> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(false) : null;
       const response = await safeFetch(`${API_BASE_URL}/profile`, {
         method: "PUT",
         headers: {
@@ -391,7 +398,7 @@ export const authApi = {
     password_confirmation: string;
   }): Promise<AuthResponse> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(false) : null;
       const response = await safeFetch(`${API_BASE_URL}/profile/password`, {
         method: "PUT",
         headers: {
@@ -416,18 +423,18 @@ export const authApi = {
   },
 
   async requestUserEmailChange(new_email: string): Promise<AuthResponse> {
-    const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+    const token = typeof window !== "undefined" ? getAuthToken(false) : null;
     return this.authenticatedRequest("/profile/email-change/request", { new_email }, token, "Gagal meminta kode verifikasi email.");
   },
 
   async confirmUserEmailChange(code: string): Promise<AuthResponse> {
-    const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+    const token = typeof window !== "undefined" ? getAuthToken(false) : null;
     return this.authenticatedRequest("/profile/email-change/confirm", { code }, token, "Gagal memverifikasi email.");
   },
 
   async logout(): Promise<void> {
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null;
+      const token = typeof window !== "undefined" ? getAuthToken(false) : null;
       await fetch(`${API_BASE_URL}/logout`, {
         method: "POST",
         headers: {
@@ -445,12 +452,7 @@ export const authApi = {
 
   getCurrentUser(): UserSession | null {
     if (typeof window === "undefined") return null;
-    try {
-      const saved = localStorage.getItem("user_session");
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
+    return getCurrentAuthUser();
   },
 
   async postAuth(path: string, data: Record<string, string>, fallback: string): Promise<AuthResponse> {
@@ -509,7 +511,7 @@ export const authApi = {
 
 function getAuthHeaders(isAdmin = false) {
   const token = typeof window !== "undefined"
-    ? localStorage.getItem(isAdmin ? "admin_token" : "auth_token")
+    ? getAuthToken(isAdmin)
     : null;
   return {
     "Content-Type": "application/json",
@@ -822,6 +824,7 @@ export const adminLaporanApi = {
       );
     }
 
+    emitAdminNotificationSync("status_updated");
     return result;
   },
 
@@ -852,6 +855,7 @@ export const adminLaporanApi = {
       );
     }
 
+    emitAdminNotificationSync("kategori_transferred");
     return result;
   },
 
@@ -874,6 +878,7 @@ export const adminLaporanApi = {
       );
     }
 
+    emitAdminNotificationSync("laporan_deleted");
     return result;
   },
 

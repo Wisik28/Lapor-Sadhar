@@ -11,6 +11,7 @@ import {
   User,
 } from "lucide-react";
 import { authApi } from "@/lib/api";
+import { getCurrentAuthUser } from "@/lib/auth";
 import { isReadOnlyAdmin } from "@/lib/admin-positions";
 import AdminNotificationBell from "@/components/AdminNotificationBell";
 
@@ -52,13 +53,13 @@ export default function AdminNavbar({
     }
   };
 
-  const [sessionUser, setSessionUser] = useState<ReturnType<typeof authApi.getCurrentUser>>(null);
+  const [sessionUser, setSessionUser] = useState<ReturnType<typeof getCurrentAuthUser>>(null);
 
   useEffect(() => {
     let active = true;
     Promise.resolve().then(() => {
       if (active) {
-        setSessionUser(authApi.getCurrentUser());
+        setSessionUser(getCurrentAuthUser("admin"));
       }
     });
     return () => {
@@ -73,8 +74,7 @@ export default function AdminNavbar({
   const navLinks = useMemo(() => {
     const allLinks = [
       { label: "Dashboard", href: "/admin/dashboard" },
-      { label: "Prioritas", href: "/admin/prioritas" }, // sementara dlu, nanti dihapus kl jadi satu sm dashboard
-      { label: "Ubah Status", href: "/admin/ubah-status" },
+      { label: "Prioritas", href: "/admin/prioritas" },
       { label: "Riwayat", href: "/admin/riwayat" },
       { label: "Rekap", href: "/admin/rekap" },
       { label: "Akun", href: "/admin/account" },
@@ -84,7 +84,6 @@ export default function AdminNavbar({
       return allLinks.filter(
         (item) =>
           item.href !== "/admin/dashboard" &&
-          item.href !== "/admin/ubah-status" &&
           item.href !== "/admin/riwayat"
       );
     }
@@ -95,9 +94,9 @@ export default function AdminNavbar({
   return (
     <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200/80 shadow-2xs">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between gap-4 h-16">
           {/* Sisi Kiri: Logo Lapor Sadhar */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 lg:flex-1">
             <Link
               href={isReadOnly ? "/admin/prioritas" : "/admin/dashboard"}
               className="flex items-center gap-2.5 group focus:outline-none"
@@ -122,8 +121,11 @@ export default function AdminNavbar({
             </Link>
           </div>
 
-          {/* Tengah: Navigasi Menu Admin (Semua 6 Halaman dengan Pill Style) */}
-          <nav className="hidden lg:flex items-center gap-1.5">
+          {/* Tengah: Navigasi Menu Admin (Simetris dengan Pill Style) */}
+          <nav
+            aria-label="Navigasi Admin"
+            className="hidden lg:flex items-center justify-center gap-2"
+          >
             {navLinks.map((item) => {
               const isActive =
                 pathname === item.href ||
@@ -132,10 +134,10 @@ export default function AdminNavbar({
                 <Link
                   key={item.label}
                   href={item.href}
-                  className={`text-xs sm:text-sm transition-all duration-200 ${
+                  className={`text-xs sm:text-sm whitespace-nowrap transition-all duration-200 ${
                     isActive
                       ? "bg-[#EBD8D8] text-[#5C0C0C] font-semibold px-4 py-1.5 rounded-full shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900 font-medium px-3.5 py-1.5 rounded-full hover:bg-slate-100/70"
+                      : "text-slate-600 hover:text-slate-900 font-medium px-4 py-1.5 rounded-full hover:bg-slate-100/80"
                   }`}
                 >
                   {item.label}
@@ -145,7 +147,7 @@ export default function AdminNavbar({
           </nav>
 
           {/* Sisi Kanan: Notifikasi & Profile Avatar Admin */}
-          <div className="flex items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center justify-end gap-2.5 sm:gap-3 lg:flex-1">
             {/* Ikon Lonceng Notifikasi Real-time */}
             <AdminNotificationBell isReadOnly={isReadOnly} />
 
