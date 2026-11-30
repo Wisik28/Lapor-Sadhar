@@ -299,6 +299,10 @@ export default function LihatStatusPage() {
 
   const lastEtagRef = useRef<string | null>(null);
   const laporanTerpilihRef = useRef<number | null>(null);
+  const photoCacheRef = useRef<
+    Record<number, { foto: string | string[] | null; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
 
   useEffect(() => {
     laporanTerpilihRef.current = laporanTerpilih;
@@ -322,6 +326,7 @@ export default function LihatStatusPage() {
 
     try {
       const response = await laporanApi.getAll(identifier, {
+        include_foto: false,
         ifNoneMatch: silent && !bypassEtag ? lastEtagRef.current : undefined,
       });
 
@@ -338,7 +343,17 @@ export default function LihatStatusPage() {
 
       lastEtagRef.current = response.etag ?? null;
       setError("");
-      const data = response.data as LaporanDenganTanggapan[];
+      const data = (response.data as LaporanDenganTanggapan[]).map((item) => {
+        const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+        const cached = photoCacheRef.current[item.id_laporan];
+        if (cached && cached.updatedKey === updatedKey && item.foto == null) {
+          return { ...item, foto: cached.foto };
+        }
+        if (cached && cached.updatedKey !== updatedKey) {
+          delete photoCacheRef.current[item.id_laporan];
+        }
+        return item;
+      });
       setLaporan(data);
       const activeData = data.filter((item) =>
         isActiveLaporanStatus(item.status_terkini)
@@ -382,24 +397,59 @@ export default function LihatStatusPage() {
   useEffect(() => {
     if (authLoading || !user || !identifier) return;
 
-    const refreshVisiblePage = () => {
-      if (document.visibilityState === "visible") {
-        void muatLaporan(false, true);
+    let intervalId: number | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
       }
     };
-    const intervalId = window.setInterval(refreshVisiblePage, 15000);
+
+    const startPolling = () => {
+      if (document.visibilityState !== "visible") return;
+      stopPolling();
+      intervalId = window.setInterval(() => {
+        if (document.visibilityState !== "visible") {
+          stopPolling();
+          return;
+        }
+        void muatLaporan(false, true);
+      }, 15000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void muatLaporan(false, true);
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === "visible") {
+        void muatLaporan(false, true);
+        startPolling();
+      }
+    };
+
     const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
       if (reason === "read_updated") return;
-      void muatLaporan(false, true, true);
+      if (document.visibilityState === "visible") {
+        void muatLaporan(false, true, true);
+      }
     });
-    window.addEventListener("focus", refreshVisiblePage);
-    document.addEventListener("visibilitychange", refreshVisiblePage);
+
+    startPolling();
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      window.clearInterval(intervalId);
+      stopPolling();
       unsubscribeSync();
-      window.removeEventListener("focus", refreshVisiblePage);
-      document.removeEventListener("visibilitychange", refreshVisiblePage);
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [authLoading, user, identifier, muatLaporan]);
 
@@ -439,6 +489,42 @@ export default function LihatStatusPage() {
   const laporanAktif =
     laporanAktifList.find((item) => item.id_laporan === laporanTerpilih) ?? null;
   const fotoLaporanAktif = getFotoList(laporanAktif?.foto);
+
+  const ensureDetailFotoLoaded = useCallback(async (item: LaporanDenganTanggapan) => {
+    if (item.foto != null || !item.has_foto) {
+      return;
+    }
+
+    const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+    const cached = photoCacheRef.current[item.id_laporan];
+    if (cached && cached.updatedKey === updatedKey) {
+      setLaporan((prev) =>
+        prev.map((row) =>
+          row.id_laporan === item.id_laporan ? { ...row, foto: cached.foto } : row
+        )
+      );
+      return;
+    }
+
+    setLoadingFotoId(item.id_laporan);
+    try {
+      const detailRes = await laporanApi.getById(item.id_laporan);
+      if (detailRes.status === "success" && detailRes.data && !Array.isArray(detailRes.data)) {
+        const fetchedFoto = detailRes.data.foto ?? null;
+        photoCacheRef.current[item.id_laporan] = {
+          foto: fetchedFoto,
+          updatedKey,
+        };
+        setLaporan((prev) =>
+          prev.map((row) =>
+            row.id_laporan === item.id_laporan ? { ...row, foto: fetchedFoto } : row
+          )
+        );
+      }
+    } finally {
+      setLoadingFotoId((prev) => (prev === item.id_laporan ? null : prev));
+    }
+  }, []);
   const statistik = useMemo(() => ({
   total: laporan.length,
 
@@ -813,6 +899,7 @@ export default function LihatStatusPage() {
                                     setActivePhotoIndex(null);
                                     setLaporanTerpilih(item.id_laporan);
                                     setIsDetailOpen(true);
+                                    void ensureDetailFotoLoaded(item);
                                   }}
                                   aria-label={`Detail laporan #${item.id_laporan}`}
                                   className="inline-flex min-h-8 md:min-h-10 shrink-0 items-center gap-1.5 md:gap-2 rounded-lg md:rounded-xl bg-[#7A0C0C] px-3 py-1.5 md:px-4 md:py-2 text-xs md:text-sm font-semibold text-white transition hover:bg-[#650909] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7A0C0C] cursor-pointer"
@@ -954,6 +1041,7 @@ export default function LihatStatusPage() {
                 <DetailLaporanContent
                   laporanAktif={laporanAktif}
                   fotoLaporanAktif={fotoLaporanAktif}
+                  loadingFoto={loadingFotoId === laporanAktif.id_laporan}
                   onSelectPhoto={setActivePhotoIndex}
                   hideHeader
                 />
@@ -1001,11 +1089,13 @@ export default function LihatStatusPage() {
 function DetailLaporanContent({
   laporanAktif,
   fotoLaporanAktif,
+  loadingFoto = false,
   onSelectPhoto,
   hideHeader = false,
 }: {
   laporanAktif: LaporanDenganTanggapan;
   fotoLaporanAktif: string[];
+  loadingFoto?: boolean;
   onSelectPhoto: (index: number) => void;
   hideHeader?: boolean;
 }) {
@@ -1050,7 +1140,15 @@ function DetailLaporanContent({
             {laporanAktif.deskripsi}
           </p>
         </div>
-        {fotoLaporanAktif.length > 0 && (
+        {loadingFoto && fotoLaporanAktif.length === 0 ? (
+          <div className="sm:col-span-2">
+            <p className="mb-2 text-xs text-slate-400">Foto Pendukung</p>
+            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#7A0C0C]" />
+              <span>Memuat foto pendukung...</span>
+            </div>
+          </div>
+        ) : fotoLaporanAktif.length > 0 && (
           <div className="sm:col-span-2">
             <p className="mb-2 text-xs text-slate-400">Foto Pendukung</p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

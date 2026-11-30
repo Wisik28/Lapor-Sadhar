@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import { AdminStatusBadge } from "@/components/AdminStatusBadge";
@@ -114,6 +114,8 @@ export interface ReportItem {
   status: StatusLaporan;
   prioritas: "Tinggi" | "Sedang" | "Rendah";
   jumlahFoto: number;
+  hasFoto: boolean;
+  updatedKey: string;
   fotoList: string[];
 }
 
@@ -133,6 +135,7 @@ interface RawLaporanApiItem {
   tingkat_keparahan?: string;
   skala_keparahan?: number;
   foto?: string | string[] | null;
+  has_foto?: boolean;
   status_terkini?: string;
   status_laporan?: string;
 }
@@ -362,6 +365,93 @@ export default function AdminDashboardPage() {
     };
   }, [adminSeenKey]);
 
+  const photoCacheRef = useRef<
+    Record<number, { fotoList: string[]; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
+
+  const ensureReportFotoLoaded = useCallback(async (report: ReportItem) => {
+    if (!report.hasFoto || report.fotoList.length > 0) {
+      return;
+    }
+
+    const cached = photoCacheRef.current[report.idRaw];
+    if (cached && cached.updatedKey === report.updatedKey) {
+      setReports((prev) =>
+        prev.map((item) =>
+          item.idRaw === report.idRaw
+            ? {
+                ...item,
+                fotoList: cached.fotoList,
+                jumlahFoto: cached.fotoList.length,
+              }
+            : item
+        )
+      );
+      setSelectedReport((prev) =>
+        prev && prev.idRaw === report.idRaw
+          ? {
+              ...prev,
+              fotoList: cached.fotoList,
+              jumlahFoto: cached.fotoList.length,
+            }
+          : prev
+      );
+      return;
+    }
+
+    setLoadingFotoId(report.idRaw);
+    try {
+      const detail = await adminLaporanApi.getById(report.idRaw);
+      if (detail) {
+        const fetchedFotoList = getFotoList(detail.foto);
+        photoCacheRef.current[report.idRaw] = {
+          fotoList: fetchedFotoList,
+          updatedKey: report.updatedKey,
+        };
+        setReports((prev) =>
+          prev.map((item) =>
+            item.idRaw === report.idRaw
+              ? {
+                  ...item,
+                  fotoList: fetchedFotoList,
+                  jumlahFoto: fetchedFotoList.length,
+                  hasFoto: fetchedFotoList.length > 0,
+                }
+              : item
+          )
+        );
+        setSelectedReport((prev) =>
+          prev && prev.idRaw === report.idRaw
+            ? {
+                ...prev,
+                fotoList: fetchedFotoList,
+                jumlahFoto: fetchedFotoList.length,
+                hasFoto: fetchedFotoList.length > 0,
+              }
+            : prev
+        );
+      }
+    } catch {
+      // Tetap tampilkan detail laporan tanpa memblokir modal jika foto gagal diambil
+    } finally {
+      setLoadingFotoId((current) =>
+        current === report.idRaw ? null : current
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (
+      !selectedReport ||
+      !selectedReport.hasFoto ||
+      selectedReport.fotoList.length > 0
+    ) {
+      return;
+    }
+    void ensureReportFotoLoaded(selectedReport);
+  }, [selectedReport, ensureReportFotoLoaded]);
+
   const handleOpenDetailModal = useCallback(
     (report: ReportItem) => {
       setSelectedReport(report);
@@ -371,8 +461,9 @@ export default function AdminDashboardPage() {
       setTransferError(null);
       setSeenReportIds((prev) => persistSeenReportId(adminSeenKey, report.idRaw, prev));
       void adminLaporanApi.markReportSeen(report.idRaw).catch(() => {});
+      void ensureReportFotoLoaded(report);
     },
-    [adminSeenKey]
+    [adminSeenKey, ensureReportFotoLoaded]
   );
 
   const handleCloseDetailModal = useCallback(() => {
@@ -409,7 +500,7 @@ export default function AdminDashboardPage() {
       setFetchError(null);
     }
     try {
-      const res = await adminLaporanApi.getAll();
+      const res = await adminLaporanApi.getAll({ include_foto: false });
       const rawData: RawLaporanApiItem[] = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -424,7 +515,21 @@ export default function AdminDashboardPage() {
           item.tanggal_buat || item.tanggal_kejadian
         );
         const { lokasiDisplay, kampus } = parseLokasi(item.lokasi, item.lokasi_kampus);
-        const fotoList = getFotoList(item.foto);
+        const updatedKey = String(
+          item.tanggal_rubah ?? item.tanggal_buat ?? item.tanggal_kejadian ?? ""
+        );
+        let fotoList = getFotoList(item.foto);
+        if (fotoList.length > 0) {
+          photoCacheRef.current[idRaw] = { fotoList, updatedKey };
+        } else {
+          const cached = photoCacheRef.current[idRaw];
+          if (cached && cached.updatedKey === updatedKey) {
+            fotoList = cached.fotoList;
+          } else if (cached && cached.updatedKey !== updatedKey) {
+            delete photoCacheRef.current[idRaw];
+          }
+        }
+        const hasFoto = Boolean(item.has_foto) || fotoList.length > 0;
         const status = normalizeToDashboardStatus(
           item.status_terkini || item.status_laporan
         );
@@ -452,6 +557,8 @@ export default function AdminDashboardPage() {
             item.skala_keparahan
           ),
           jumlahFoto: fotoList.length,
+          hasFoto,
+          updatedKey,
           fotoList,
         };
       });
@@ -1746,9 +1853,19 @@ export default function AdminDashboardPage() {
                   {/* Lampiran Foto Bukti */}
                   <div>
                     <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                      Lampiran Bukti Foto ({selectedReport.jumlahFoto} Foto)
+                      Lampiran Bukti Foto
+                      {loadingFotoId === selectedReport.idRaw &&
+                      selectedReport.fotoList.length === 0
+                        ? ""
+                        : ` (${selectedReport.jumlahFoto} Foto)`}
                     </h4>
-                    {selectedReport.fotoList.length > 0 ? (
+                    {loadingFotoId === selectedReport.idRaw &&
+                    selectedReport.fotoList.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/60 text-xs text-gray-500 flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                        <span>Memuat lampiran foto bukti...</span>
+                      </div>
+                    ) : selectedReport.fotoList.length > 0 ? (
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                         {selectedReport.fotoList.map((fotoItem, idx) => {
                           const thumbUrl = getThumbnailFotoUrl(fotoItem, 480);

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\AuthenticateAdminSession;
+use App\Http\Middleware\AuthenticateUserSession;
 use App\Models\Admin;
 use App\Models\AdminSession;
 use App\Models\EmailVerificationCode;
@@ -74,7 +76,8 @@ class EmailSecurityController extends Controller
             return $this->invalidCodeResponse();
         }
 
-        $updated = DB::transaction(function () use ($account, $request): bool {
+        $revokedHashes = [];
+        $updated = DB::transaction(function () use ($account, $request, &$revokedHashes): bool {
             $verification = $this->lockVerification(
                 $account['type'],
                 $account['id'],
@@ -86,6 +89,12 @@ class EmailSecurityController extends Controller
             if (! $verification) {
                 return false;
             }
+
+            $revokedHashes = UserSession::query()
+                ->where('account_type', $account['type'])
+                ->where('account_id', $account['id'])
+                ->pluck('token_hash')
+                ->all();
 
             $account['user']->update(['password' => Hash::make($request->password)]);
             $verification->update(['consumed_at' => now()]);
@@ -100,6 +109,8 @@ class EmailSecurityController extends Controller
         if (! $updated) {
             return $this->invalidCodeResponse();
         }
+
+        AuthenticateUserSession::forgetTokenHashes($revokedHashes);
 
         return response()->json([
             'status' => 'success',
@@ -166,7 +177,8 @@ class EmailSecurityController extends Controller
             return $this->invalidCodeResponse();
         }
 
-        $updated = DB::transaction(function () use ($admin, $request): bool {
+        $revokedHashes = [];
+        $updated = DB::transaction(function () use ($admin, $request, &$revokedHashes): bool {
             $verification = $this->lockVerification(
                 'admin',
                 (string) $admin->admin_id,
@@ -179,6 +191,10 @@ class EmailSecurityController extends Controller
                 return false;
             }
 
+            $revokedHashes = AdminSession::where('admin_id', $admin->admin_id)
+                ->pluck('token_hash')
+                ->all();
+
             $admin->update(['password' => Hash::make($request->password)]);
             $verification->update(['consumed_at' => now()]);
             AdminSession::where('admin_id', $admin->admin_id)->delete();
@@ -189,6 +205,8 @@ class EmailSecurityController extends Controller
         if (! $updated) {
             return $this->invalidCodeResponse();
         }
+
+        AuthenticateAdminSession::forgetTokenHashes($revokedHashes);
 
         return response()->json([
             'status' => 'success',
@@ -294,6 +312,9 @@ class EmailSecurityController extends Controller
             return $this->invalidCodeResponse();
         }
 
+        AuthenticateUserSession::forgetForAccount($session->account_type, $session->account_id);
+        AuthenticateUserSession::forgetTokenHash($session->token_hash);
+
         return response()->json([
             'status' => 'success',
             'message' => 'Email akun berhasil diperbarui.',
@@ -397,6 +418,10 @@ class EmailSecurityController extends Controller
         if (! $updated) {
             return $this->invalidCodeResponse();
         }
+
+        $adminSession = $request->attributes->get('admin_session');
+        AuthenticateAdminSession::forgetForAdmin((int) $admin->admin_id);
+        AuthenticateAdminSession::forgetTokenHash($adminSession?->token_hash);
 
         return response()->json([
             'status' => 'success',

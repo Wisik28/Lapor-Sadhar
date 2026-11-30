@@ -72,6 +72,7 @@ export interface LaporanItem {
   lokasi_kampus?: string | null;
   lokasi: string;
   foto?: string | string[] | null;
+  has_foto?: boolean;
   status_terkini: "Terkirim" | "Diverifikasi" | "Sedang Diverifikasi" | "Terverifikasi" | "Proses" | "Diproses" | "Selesai" | "Ditolak";
   riwayat_status: StatusLaporan[];
   pesan_tanggapan?: string | null;
@@ -712,11 +713,12 @@ export const laporanApi = {
 // ─── Admin Laporan API ──────────────────────────────────────────────────────
 
 export const adminLaporanApi = {
-  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination */
-  async getAll(params?: { page?: number; per_page?: number }) {
+  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination & kontrol kolom foto */
+  async getAll(params?: { page?: number; per_page?: number; include_foto?: boolean }) {
     const searchParams = new URLSearchParams();
     if (params?.page) searchParams.set("page", String(params.page));
     if (params?.per_page) searchParams.set("per_page", String(params.per_page));
+    if (params?.include_foto === false) searchParams.set("include_foto", "0");
 
     const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
     const response = await safeFetch(`${API_BASE_URL}/admin/laporan${query}`, {
@@ -736,6 +738,27 @@ export const adminLaporanApi = {
     // Mendukung respons Laravel berbentuk { data: [...] }
     // maupun array laporan secara langsung.
     return Array.isArray(result) ? result : result?.data ?? [];
+  },
+
+  /** Mengambil detail lengkap satu laporan admin (termasuk kolom foto) secara on-demand */
+  async getById(id: number): Promise<LaporanItem | null> {
+    const response = await safeFetch(`${API_BASE_URL}/admin/laporan/${id}`, {
+      method: "GET",
+      headers: getAuthHeaders(true),
+      cache: "no-store",
+    }, 'load');
+
+    const result = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      const error = new Error(
+        extractResponseErrorMessage(response, result, 'load', "Gagal memuat detail laporan. Silakan coba lagi.")
+      ) as Error & { status?: number };
+      error.status = response.status;
+      throw error;
+    }
+
+    return (result?.data ?? null) as LaporanItem | null;
   },
 
   /** Mengambil laporan untuk halaman admin beserta metadata pagination */

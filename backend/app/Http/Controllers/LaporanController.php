@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Laporan;
 use App\Services\LaporanService;
+use App\Support\SchemaVerification;
 use App\Http\Requests\Laporan\StoreLaporanRequest;
 use App\Http\Requests\Laporan\UpdateLaporanRequest;
 use App\Http\Requests\Laporan\UpdateStatusLaporanRequest;
@@ -23,6 +24,13 @@ class LaporanController extends Controller
     private const DEFAULT_PER_PAGE = 20;
     private const MAX_PER_PAGE = 100;
 
+    /**
+     * Cache verifikasi skema grouping per koneksi PDO untuk mencegah query skema berulang.
+     *
+     * @var array<int, bool>
+     */
+    private static array $verifiedGroupingByPdo = [];
+
     private LaporanService $laporanService;
 
     public function __construct(LaporanService $laporanService)
@@ -38,9 +46,41 @@ class LaporanController extends Controller
     }
 
     /**
+     * Periksa apakah skema pengelompokan laporan (laporan_groups & laporan.group_id) tersedia
+     * menggunakan marker file lintas-request pada PostgreSQL agar tidak memicu query skema berulang.
+     */
+    private function hasGroupingSchema(): bool
+    {
+        try {
+            if (DB::connection()->getDriverName() === 'pgsql') {
+                $pdoId = spl_object_id(DB::connection()->getPdo());
+                if (! empty(self::$verifiedGroupingByPdo[$pdoId])) {
+                    return true;
+                }
+
+                if (SchemaVerification::isVerified('laporan_grouping_columns_v1')) {
+                    return self::$verifiedGroupingByPdo[$pdoId] = true;
+                }
+
+                $hasSchema = Schema::hasTable('laporan_groups') && Schema::hasColumn('laporan', 'group_id');
+                if ($hasSchema) {
+                    SchemaVerification::markVerified('laporan_grouping_columns_v1');
+                    self::$verifiedGroupingByPdo[$pdoId] = true;
+                }
+
+                return $hasSchema;
+            }
+
+            return Schema::hasTable('laporan_groups') && Schema::hasColumn('laporan', 'group_id');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * Kolom tabel laporan untuk endpoint daftar (opsional menyertakan kolom `foto`).
      *
-     * @return array<int, string>
+     * @return array<int, mixed>
      */
     private function listLaporanColumns(bool $includeFoto = true, bool $includeGrouping = false): array
     {
@@ -66,6 +106,8 @@ class LaporanController extends Controller
 
         if ($includeFoto) {
             $columns[] = 'foto';
+        } else {
+            $columns[] = DB::raw("CASE WHEN laporan.foto IS NOT NULL AND laporan.foto <> '' THEN 1 ELSE 0 END AS has_foto");
         }
 
         return $columns;
@@ -78,28 +120,31 @@ class LaporanController extends Controller
         int $perPage,
         bool $includeFoto
     ): string {
-        $laporanStats = DB::table('laporan')
-            ->where('nim', $identifier)
-            ->selectRaw('COUNT(*) AS total, MAX(id_laporan) AS max_id, MAX(updated_at) AS max_updated, MAX(tanggal_rubah) AS max_rubah')
-            ->first();
-
-        $statusStats = DB::table('status')
-            ->join('laporan', 'laporan.id_laporan', '=', 'status.id_laporan')
+        $stats = DB::table('laporan')
+            ->leftJoin('status', 'status.id_laporan', '=', 'laporan.id_laporan')
             ->where('laporan.nim', $identifier)
-            ->selectRaw('COUNT(*) AS total, MAX(status.id_status) AS max_status_id, MAX(status.tanggal_merubah) AS max_status_date')
+            ->selectRaw('
+                COUNT(DISTINCT laporan.id_laporan) AS laporan_total,
+                MAX(laporan.id_laporan) AS max_id,
+                MAX(laporan.updated_at) AS max_updated,
+                MAX(laporan.tanggal_rubah) AS max_rubah,
+                COUNT(status.id_status) AS status_total,
+                MAX(status.id_status) AS max_status_id,
+                MAX(status.tanggal_merubah) AS max_status_date
+            ')
             ->first();
 
         $fingerprint = implode('|', [
             $identifier,
             $hasPage ? "p{$page}:{$perPage}" : 'all',
             $includeFoto ? 'f1' : 'f0',
-            (string) ($laporanStats->total ?? 0),
-            (string) ($laporanStats->max_id ?? ''),
-            (string) ($laporanStats->max_updated ?? ''),
-            (string) ($laporanStats->max_rubah ?? ''),
-            (string) ($statusStats->total ?? 0),
-            (string) ($statusStats->max_status_id ?? ''),
-            (string) ($statusStats->max_status_date ?? ''),
+            (string) ($stats->laporan_total ?? 0),
+            (string) ($stats->max_id ?? ''),
+            (string) ($stats->max_updated ?? ''),
+            (string) ($stats->max_rubah ?? ''),
+            (string) ($stats->status_total ?? 0),
+            (string) ($stats->max_status_id ?? ''),
+            (string) ($stats->max_status_date ?? ''),
         ]);
 
         return '"' . sha1($fingerprint) . '"';
@@ -211,6 +256,9 @@ class LaporanController extends Controller
                     'tingkat_keparahan' => $laporan->tingkat_keparahan ?? 'Sedang',
                     'skala_keparahan'   => (int) ($laporan->skala_keparahan ?? 2),
                     'foto'              => $includeFoto ? $laporan->foto : null,
+                    'has_foto'          => $includeFoto
+                        ? ($laporan->foto !== null && $laporan->foto !== '')
+                        : (bool) ($laporan->has_foto ?? false),
 
                     // Status terbaru laporan
                     'status_terkini' => $latestStatus?->status_laporan ?? 'Terkirim',
@@ -354,7 +402,7 @@ class LaporanController extends Controller
         try {
             $admin = $request->attributes->get('admin_session')?->admin;
             $includeFoto = $request->has('include_foto') ? $request->boolean('include_foto') : true;
-            $hasGroupingSchema = Schema::hasTable('laporan_groups') && Schema::hasColumn('laporan', 'group_id');
+            $hasGroupingSchema = $this->hasGroupingSchema();
 
             $relations = [
                 'statuses' => function ($query) {
@@ -408,6 +456,9 @@ class LaporanController extends Controller
                     'tingkat_keparahan'        => $laporan->tingkat_keparahan ?? 'Sedang',
                     'skala_keparahan'          => (int) ($laporan->skala_keparahan ?? 2),
                     'foto'                     => $includeFoto ? $laporan->foto : null,
+                    'has_foto'                 => $includeFoto
+                        ? ($laporan->foto !== null && $laporan->foto !== '')
+                        : (bool) ($laporan->has_foto ?? false),
                     'pesan_tanggapan'          => $laporan->pesan_tanggapan ?? '',
                     'status_terkini'           => $statusTerbaru?->status_laporan ?? 'Terkirim',
                     'riwayat_status'           => $laporan->statuses,
@@ -433,6 +484,90 @@ class LaporanController extends Controller
             return response()->json([
                 'status'  => 'error',
                 'message' => 'Gagal mengambil data laporan admin.',
+            ], 500);
+        }
+    }
+
+    /**
+     * GET /api/admin/laporan/{id}
+     * Admin: Ambil detail lengkap satu laporan (termasuk kolom foto) sesuai cakupan wilayah & unit admin
+     */
+    public function adminShow(Request $request, $id): JsonResponse
+    {
+        try {
+            $admin = $request->attributes->get('admin_session')?->admin;
+            $hasGroupingSchema = $this->hasGroupingSchema();
+
+            $relations = [
+                'statuses' => function ($query) {
+                    $query->select(['id_status', 'id_laporan', 'status_laporan', 'tanggal_merubah']);
+                    $query->orderBy('tanggal_merubah', 'desc');
+                    $query->orderBy('id_status', 'desc');
+                },
+                'pelapor:nomor_identitas,tipe_user',
+                'pelapor.mahasiswa:nim,nama',
+                'pelapor.pegawai:nomor_identitas,nama',
+            ];
+
+            if ($hasGroupingSchema) {
+                $relations[] = 'group:id,primary_laporan_id,total_laporan_count,unique_reporter_count,is_escalated';
+            }
+
+            $laporan = Laporan::query()
+                ->select($this->listLaporanColumns(true, $hasGroupingSchema))
+                ->with($relations)
+                ->findOrFail($id);
+
+            if ($admin && ! $admin->canAccessLaporan($laporan)) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Anda tidak memiliki akses ke laporan dari kampus atau unit lain.',
+                ], 403);
+            }
+
+            $statusTerbaru = $laporan->statuses->first();
+            $group = $hasGroupingSchema ? $laporan->group : null;
+
+            return response()->json([
+                'status'  => 'success',
+                'message' => 'Detail laporan admin berhasil dimuat.',
+                'data'    => [
+                    'id_laporan'               => $laporan->id_laporan,
+                    'nim'                      => $laporan->nim,
+                    'nama_pelapor'             => $laporan->nama_pelapor ?? $laporan->pelapor?->mahasiswa?->nama ?? $laporan->pelapor?->pegawai?->nama ?? '-',
+                    'tipe_user'                => $laporan->pelapor?->tipe_user ?? 'Mahasiswa',
+                    'kategori_laporan'         => $laporan->kategori_laporan,
+                    'deskripsi'                => $laporan->deskripsi,
+                    'tanggal_kejadian'         => $laporan->tanggal_kejadian,
+                    'tanggal_buat'             => $laporan->tanggal_buat,
+                    'tanggal_rubah'            => $laporan->tanggal_rubah,
+                    'lokasi_kampus'            => $laporan->lokasi_kampus,
+                    'lokasi'                   => $laporan->lokasi,
+                    'kategori_lokasi'          => $laporan->kategori_lokasi ?? 'Tidak Diketahui',
+                    'tingkat_keparahan'        => $laporan->tingkat_keparahan ?? 'Sedang',
+                    'skala_keparahan'          => (int) ($laporan->skala_keparahan ?? 2),
+                    'foto'                     => $laporan->foto,
+                    'has_foto'                 => $laporan->foto !== null && $laporan->foto !== '',
+                    'pesan_tanggapan'          => $laporan->pesan_tanggapan ?? '',
+                    'status_terkini'           => $statusTerbaru?->status_laporan ?? 'Terkirim',
+                    'riwayat_status'           => $laporan->statuses,
+                    'group_id'                 => $hasGroupingSchema && $laporan->group_id ? (int) $laporan->group_id : null,
+                    'group_member_count'       => $group ? (int) $group->total_laporan_count : 1,
+                    'group_unique_reporters'   => $group ? (int) $group->unique_reporter_count : 1,
+                    'group_primary_laporan_id' => $group?->primary_laporan_id ? (int) $group->primary_laporan_id : null,
+                    'is_group_escalated'       => (bool) ($group?->is_escalated ?? false),
+                ],
+            ]);
+        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Laporan tidak ditemukan.',
+            ], 404);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json([
+                'status'  => 'error',
+                'message' => 'Gagal mengambil detail laporan admin.',
             ], 500);
         }
     }
