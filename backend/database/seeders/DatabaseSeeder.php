@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             UserMahasiswaSeeder::class,
             UserPegawaiSeeder::class,
             AdminSeeder::class,
+            SeverityKeywordSeeder::class,
         ]);
     }
 }

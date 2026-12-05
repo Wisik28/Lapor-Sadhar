@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   X,
   Sparkles,
@@ -151,10 +152,12 @@ export function PriorityDetailModal({
   hideHandlingInfo = false,
   readOnly = false,
 }: PriorityDetailModalProps) {
+  const router = useRouter();
   const [detailData, setDetailData] = useState<PriorityDetailData | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"utama" | "grup">("utama");
+  const [viewedMemberId, setViewedMemberId] = useState<number | null>(null);
   const [previewGallery, setPreviewGallery] = useState<{
     images: string[];
     index: number;
@@ -168,10 +171,20 @@ export function PriorityDetailModal({
     attachments?: unknown;
   };
 
+  const activeMember = useMemo(() => {
+    if (viewedMemberId === null) return null;
+    return (
+      detailData?.group?.members?.find(
+        (m) => m.id_laporan === viewedMemberId
+      ) ?? null
+    );
+  }, [detailData, viewedMemberId]);
+
   const rawFoto =
-    detailData?.laporan?.foto ||
-    reportExtra?.fotos ||
-    reportExtra?.attachments ||
+    activeMember?.foto ??
+    detailData?.laporan?.foto ??
+    reportExtra?.fotos ??
+    reportExtra?.attachments ??
     report?.foto;
 
   const rawFotoItems = useMemo(() => extractRawFotoList(rawFoto), [rawFoto]);
@@ -202,6 +215,7 @@ export function PriorityDetailModal({
       setDetailData(null);
       setErrorMessage(null);
       setActiveTab("utama");
+      setViewedMemberId(null);
       setPreviewGallery(null);
       setIsDeleteModalOpen(false);
       setLoadingDetail(true);
@@ -283,6 +297,35 @@ export function PriorityDetailModal({
       lokasi: detailData?.laporan?.lokasi ?? report.lokasi,
     });
 
+  const canNavigateToUbahStatus =
+    !readOnly && hasAdminToken && !isReadOnlyAdmin(currentAdmin);
+
+  const displayedReportId = activeMember?.id_laporan ?? report.id_laporan;
+  const displayedDeskripsi = activeMember?.deskripsi ?? report.deskripsi;
+  const displayedLokasi =
+    activeMember?.lokasi ||
+    detailData?.laporan?.lokasi ||
+    report.lokasi ||
+    "Lokasi tidak dicantumkan.";
+  const displayedNamaPelapor = activeMember?.nama_pelapor ?? report.nama_pelapor;
+  const displayedNim = activeMember?.nim ?? report.nim;
+  const displayedStatus = activeMember?.status_terkini ?? report.status_terkini;
+  const displayedWaktuBuat = activeMember?.tanggal_buat
+    ? formatDateTime(activeMember.tanggal_buat)
+    : report.lama_menunggu;
+
+  const handleSelectGroupMember = (memberId: number) => {
+    if (canNavigateToUbahStatus) {
+      onClose();
+      const query = new URLSearchParams({ id: String(memberId) });
+      router.push(`/admin/ubah-status?${query.toString()}`);
+      return;
+    }
+
+    setViewedMemberId(memberId);
+    setActiveTab("utama");
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="relative w-full max-w-3xl max-h-[92vh] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-gray-100">
@@ -290,7 +333,7 @@ export function PriorityDetailModal({
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-linear-to-r from-gray-50 to-white">
           <div className="flex items-center gap-3 min-w-0">
             <span className="px-3 py-1 bg-[#8C1515] text-white rounded-xl text-xs font-bold tracking-wider shrink-0">
-              #{String(report.id_laporan).padStart(3, "0")}
+              #{String(displayedReportId).padStart(3, "0")}
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -323,7 +366,7 @@ export function PriorityDetailModal({
                 </span>
                 <span>•</span>
                 <span>Status:</span>
-                <AdminStatusBadge status={report.status_terkini} />
+                <AdminStatusBadge status={displayedStatus} />
               </div>
             </div>
           </div>
@@ -342,14 +385,19 @@ export function PriorityDetailModal({
             <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setActiveTab("utama")}
+                onClick={() => {
+                  setViewedMemberId(null);
+                  setActiveTab("utama");
+                }}
                 className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
                   activeTab === "utama"
                     ? "border-[#8C1515] text-[#8C1515]"
                     : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
-                Tiket Utama
+                {activeMember && !activeMember.is_primary
+                  ? `Detail #${String(activeMember.id_laporan).padStart(3, "0")}`
+                  : "Tiket Utama"}
               </button>
               <button
                 type="button"
@@ -410,9 +458,14 @@ export function PriorityDetailModal({
             /* Daftar Ringkas Seluruh Anggota Grup (bersih, tanpa nested card berlebihan) */
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                <p className="font-semibold text-slate-800">
-                  Seluruh laporan yang terdeteksi merujuk pada masalah fisik yang sama:
-                </p>
+                <div>
+                  <p className="font-semibold text-slate-800">
+                    Seluruh laporan yang terdeteksi merujuk pada masalah fisik yang sama:
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Klik salah satu laporan untuk langsung membuka detail berdasarkan ID laporan tersebut.
+                  </p>
+                </div>
                 {groupInfo?.similarity_confidence != null && (
                   <span className="text-[11px] text-slate-500">
                     Keyakinan verifikasi AI:{" "}
@@ -438,13 +491,27 @@ export function PriorityDetailModal({
                     const memberPhotos = extractRawFotoList(member.foto)
                       .map(resolveFotoUrl)
                       .filter((url) => url.length > 0);
+                    const memberCode = String(member.id_laporan).padStart(3, "0");
 
                     return (
-                      <div key={member.id_laporan} className="p-4 space-y-2.5">
+                      <div
+                        key={member.id_laporan}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleSelectGroupMember(member.id_laporan)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectGroupMember(member.id_laporan);
+                          }
+                        }}
+                        title={`Buka detail laporan #${memberCode}`}
+                        className="group/member p-4 space-y-2.5 cursor-pointer transition-colors hover:bg-slate-50/90 active:bg-slate-100/70 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#8C1515]"
+                      >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-[#8C1515]">
-                              #{String(member.id_laporan).padStart(3, "0")}
+                            <span className="font-mono text-xs font-bold text-[#8C1515] group-hover/member:underline">
+                              #{memberCode}
                             </span>
                             {member.is_primary && (
                               <span className="px-2 py-0.5 rounded-md bg-[#8C1515]/10 text-[#8C1515] text-[10px] font-bold">
@@ -468,6 +535,13 @@ export function PriorityDetailModal({
                           </div>
                         </div>
 
+                        {member.lokasi && (
+                          <div className="flex items-start gap-1.5 text-xs text-slate-600">
+                            <MapPin className="w-3.5 h-3.5 text-[#8C1515] shrink-0 mt-0.5" />
+                            <span className="font-medium">{member.lokasi}</span>
+                          </div>
+                        )}
+
                         <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
                           {member.deskripsi || "-"}
                         </p>
@@ -478,41 +552,52 @@ export function PriorityDetailModal({
                           </p>
                         )}
 
-                        {memberPhotos.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            {memberPhotos.map((photoUrl, photoIdx) => (
-                              <button
-                                key={`${member.id_laporan}-${photoIdx}`}
-                                type="button"
-                                onClick={() =>
-                                  setPreviewGallery({
-                                    images: memberPhotos,
-                                    index: photoIdx,
-                                    titlePrefix: `Foto Bukti #${String(member.id_laporan).padStart(3, "0")}`,
-                                  })
-                                }
-                                className="group relative w-24 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#8C1515]"
-                                title="Klik untuk melihat ukuran penuh"
-                              >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                  src={getThumbnailFotoUrl(photoUrl, 300)}
-                                  alt={`Foto pelapor ${memberIdx + 1} #${photoIdx + 1}`}
-                                  loading="lazy"
-                                  decoding="async"
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                />
-                                <span className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                  <Eye className="w-4 h-4 text-white" />
-                                </span>
-                              </button>
-                            ))}
+                        <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
+                          <div className="min-w-0">
+                            {memberPhotos.length > 0 ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {memberPhotos.map((photoUrl, photoIdx) => (
+                                  <button
+                                    key={`${member.id_laporan}-${photoIdx}`}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPreviewGallery({
+                                        images: memberPhotos,
+                                        index: photoIdx,
+                                        titlePrefix: `Foto Bukti #${memberCode}`,
+                                      });
+                                    }}
+                                    onKeyDown={(e) => e.stopPropagation()}
+                                    className="group relative w-24 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#8C1515]"
+                                    title="Klik untuk melihat ukuran penuh"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={getThumbnailFotoUrl(photoUrl, 300)}
+                                      alt={`Foto pelapor ${memberIdx + 1} #${photoIdx + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                                    />
+                                    <span className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                      <Eye className="w-4 h-4 text-white" />
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-slate-400">
+                                Tidak ada lampiran foto pada laporan ini.
+                              </p>
+                            )}
                           </div>
-                        ) : (
-                          <p className="text-[11px] text-slate-400">
-                            Tidak ada lampiran foto pada laporan ini.
-                          </p>
-                        )}
+
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8C1515] group-hover/member:underline shrink-0">
+                            <span>Lihat Detail #{memberCode}</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
                       </div>
                     );
                   })}
@@ -520,7 +605,7 @@ export function PriorityDetailModal({
               )}
             </div>
           ) : (
-            /* Tab Tiket Utama */
+            /* Tab Tiket Utama / Detail Anggota Terpilih */
             <>
               {/* Info Laporan */}
               <div className="space-y-3">
@@ -541,7 +626,7 @@ export function PriorityDetailModal({
                     )}
                   </div>
                   <p className="text-sm text-gray-800 font-medium leading-relaxed whitespace-pre-wrap">
-                    {report.deskripsi}
+                    {displayedDeskripsi}
                   </p>
                 </div>
 
@@ -570,9 +655,7 @@ export function PriorityDetailModal({
                     )}
                   </div>
                   <p className="text-sm font-semibold text-gray-900 break-words leading-snug">
-                    {detailData?.laporan?.lokasi ||
-                      report.lokasi ||
-                      "Lokasi tidak dicantumkan."}
+                    {displayedLokasi}
                   </p>
                 </div>
 
@@ -582,14 +665,20 @@ export function PriorityDetailModal({
                     <User className="w-4 h-4 text-gray-500 shrink-0" />
                     <div className="min-w-0">
                       <span className="block text-[10px] text-gray-400 font-medium">
-                        {hasGroup ? "Pelapor Pertama" : "Pelapor"}
+                        {activeMember
+                          ? activeMember.is_primary
+                            ? "Pelapor Pertama"
+                            : "Pelapor"
+                          : hasGroup
+                            ? "Pelapor Pertama"
+                            : "Pelapor"}
                       </span>
                       <span className="truncate font-semibold text-gray-800 block">
-                        {report.nama_pelapor}
+                        {displayedNamaPelapor}
                       </span>
-                      {report.nim && (
+                      {displayedNim && (
                         <span className="truncate text-[10px] text-gray-500 font-mono block">
-                          {getReporterIdentityLabel(report.nim)}: {report.nim}
+                          {getReporterIdentityLabel(displayedNim)}: {displayedNim}
                         </span>
                       )}
                     </div>
@@ -601,7 +690,7 @@ export function PriorityDetailModal({
                         Waktu Buat
                       </span>
                       <span className="truncate font-semibold text-gray-800 block">
-                        {report.lama_menunggu}
+                        {displayedWaktuBuat}
                       </span>
                     </div>
                   </div>

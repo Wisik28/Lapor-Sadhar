@@ -2,83 +2,24 @@
 
 namespace App\Services\Priority;
 
+use App\Models\SeverityKeyword;
+
 class AiSeverityAssessor
 {
-    /**
-     * Pola kata kunci untuk deteksi upaya injeksi instruksi / prompt injection
-     */
-    private const INJECTION_PATTERNS = [
-        '/abaikan\s+instruksi/i',
-        '/anggap\s+ini\s+kritis/i',
-        '/ignore\s+(?:previous|above|all)\s+instructions/i',
-        '/prioritaskan\s+tinggi/i',
-        '/wajib\s+kritis/i',
-        '/system\s*:\s*/i',
-    ];
-
-    /**
-     * Pola bahaya keselamatan mendesak (Safety Flags)
-     */
-    private const SAFETY_FLAG_PATTERNS = [
-        'kabel_listrik_terbuka' => ['kabel terbuka', 'kabel terkelupas', 'korsleting', 'tersengat', 'tersetrum', 'percikan api', 'stop kontak berasap'],
-        'risiko_runtuh'         => ['atap ambruk', 'runtuh', 'plafon jebol', 'plafon runtuh', 'roboh', 'tembok retak besar', 'pecahan kaca', 'kaca pecah'],
-        'api_atau_asap'         => ['kebakaran', 'asap tebal', 'terbakar', 'api menyala', 'bau hangus menyengat'],
-        'kebocoran_gas'         => ['bau gas menyengat', 'bocor gas', 'tabung gas bocor'],
-        'limbah_kimia_b3'       => ['limbah kimia', 'limbah b3', 'cairan beracun', 'zat kimia tumpah', 'limbah medis'],
-    ];
-
-    /**
-     * Kata kunci kerusakan tingkat berat (Fasilitas)
-     */
-    private const FASILITAS_BERAT_KEYWORDS = [
-        'atap bocor deras', 'bocor', 'banjir', 'ambruk', 'jebol', 'tidak bisa digunakan',
-        'mati total', 'lift macet', 'terjebak', 'laboratorium tidak bisa dipakai', 'kabel terbuka',
-        'korsleting', 'kebakaran', 'runtuh', 'bahaya', 'saluran air pecah', 'atap ambruk', 
-        'kabel putus', 'kerusakan parah', 'kesetrum', 'tersengat', 'amblas', 'jebol', 'keramik', 'lantai'
-    ];
-
-    /**
-     * Kata kunci kerusakan tingkat sedang (Fasilitas)
-     */
-    private const FASILITAS_SEDANG_KEYWORDS = [
-        'ac mati', 'ac rusak', 'ac panas', 'lampu mati', 'lampu padam', 'proyektor mati',
-        'proyektor rusak', 'pintu rusak', 'pintu macet', 'jendela rusak', 'wastafel mampet',
-        'kran bocor', 'toilet rusak', 'kursi rusak', 'meja rusak', 'kipas mati', 'kunci pintu rusak',
-        'rusak', 'tidak bisa digunakan', 'tidak berfungsi', 'tidak nyaman', 'berisik', 'menghambat',
-        'terlalu panas', 'tidak dingin', 'kipas angin tidak berfungsi', 'kipas angin rusak', 
-        'tidak berfungsi', 'rusak', 'urnioir', 'kloset', 'wastafel', 'sakelar', 'lampu'
-    ];
-
-    /**
-     * Kata kunci kerusakan tingkat berat (Kebersihan)
-     */
-    private const KEBERSIHAN_BERAT_KEYWORDS = [
-        'limbah b3', 'limbah kimia', 'bangkai', 'toilet meluap', 'kotoran meluap',
-        'air limbah membanjiri', 'sampah menggunung menutupi akses', 'bau busuk sangat menyengat',
-        'sarang tawon', 'sarang lebah', 'ulat', 'belatung', 'bau menyengat', 'bau busuk', 'aroma tidak sedap', 
-        'aroma busuk'
-    ];
-
-    /**
-     * Kata kunci kerusakan tingkat sedang (Kebersihan)
-     */
-    private const KEBERSIHAN_SEDANG_KEYWORDS = [
-        'sampah menumpuk', 'sampah berserakan', 'toilet kotor', 'bau menyengat',
-        'saluran tersumbat', 'genangan air', 'lantai licin dan kotor', 'wastafel kotor',
-        'tempat sampah penuh meluber'
-    ];
-
-    /**
-     * Pola gabungan untuk deteksi prompt injection dalam satu eksekusi regex
-     */
-    private const COMBINED_INJECTION_PATTERN = '/(?:abaikan\s+instruksi|anggap\s+ini\s+kritis|ignore\s+(?:previous|above|all)\s+instructions|prioritaskan\s+tinggi|wajib\s+kritis|system\s*:\s*)/i';
-
     /**
      * Cache hasil analisis AI di memori untuk menghindari pemindaian string berulang
      *
      * @var array<string, array>
      */
     private static array $assessCache = [];
+
+    /**
+     * Bersihkan cache hasil analisis di memori (dipanggil otomatis saat aturan di database berubah).
+     */
+    public static function clearCache(): void
+    {
+        self::$assessCache = [];
+    }
 
     /**
      * Lakukan analisis laporan dan usulkan penilaian tingkat kerusakan & sinyal dimensi.
@@ -100,13 +41,14 @@ class AiSeverityAssessor
             self::$assessCache = [];
         }
 
-        $descLower = strtolower($deskripsi);
+        $rules = SeverityKeyword::getActiveRules();
+        $descLower = mb_strtolower($deskripsi, 'UTF-8');
         $reasons = [];
         $safetyFlags = [];
         $confidence = 0.82;
 
         // 1. Deteksi upaya manipulasi instruksi (Prompt Injection Protection)
-        $injectionDetected = preg_match(self::COMBINED_INJECTION_PATTERN, $deskripsi) === 1;
+        $injectionDetected = $this->matchesAnyEntry($rules['injection'] ?? [], $deskripsi, $descLower);
 
         if ($injectionDetected) {
             $reasons[] = 'Deskripsi mengandung pola kalimat instruksi/manipulasi prioritas.';
@@ -114,21 +56,34 @@ class AiSeverityAssessor
         }
 
         // 2. Deteksi Safety Flags
-        foreach (self::SAFETY_FLAG_PATTERNS as $flag => $keywords) {
-            foreach ($keywords as $kw) {
-                if (str_contains($descLower, $kw)) {
-                    $safetyFlags[] = $flag;
-                    break;
-                }
+        foreach (($rules['safety_flags'] ?? []) as $flag => $entries) {
+            if ($this->matchesAnyEntry($entries, $deskripsi, $descLower)) {
+                $safetyFlags[] = $flag;
             }
         }
 
         $isFasilitas = strcasecmp($kategori, 'fasilitas') === 0;
 
         if ($isFasilitas) {
-            $result = $this->assessFasilitas($descLower, $safetyFlags, $hasPhoto, $lokasi);
+            $result = $this->assessFasilitas(
+                $deskripsi,
+                $descLower,
+                $safetyFlags,
+                $hasPhoto,
+                $lokasi,
+                $rules['keywords']['fasilitas']['berat'] ?? [],
+                $rules['keywords']['fasilitas']['sedang'] ?? []
+            );
         } else {
-            $result = $this->assessKebersihan($descLower, $safetyFlags, $hasPhoto, $lokasi);
+            $result = $this->assessKebersihan(
+                $deskripsi,
+                $descLower,
+                $safetyFlags,
+                $hasPhoto,
+                $lokasi,
+                $rules['keywords']['kebersihan']['berat'] ?? [],
+                $rules['keywords']['kebersihan']['sedang'] ?? []
+            );
         }
 
         // Gabungkan alasan
@@ -151,23 +106,44 @@ class AiSeverityAssessor
         ];
     }
 
-    private function assessFasilitas(string $text, array $safetyFlags, bool $hasPhoto, string $lokasi): array
+    /**
+     * @param array<int, array{term: string, is_regex: bool}> $entries
+     */
+    private function matchesAnyEntry(array $entries, string $originalText, string $lowerText): bool
     {
-        $hasBeratKeyword = false;
-        foreach (self::FASILITAS_BERAT_KEYWORDS as $kw) {
-            if (str_contains($text, $kw)) {
-                $hasBeratKeyword = true;
-                break;
+        foreach ($entries as $entry) {
+            $term = (string) ($entry['term'] ?? '');
+            if ($term === '') {
+                continue;
+            }
+
+            if (! empty($entry['is_regex'])) {
+                if (@preg_match($term, $originalText) === 1) {
+                    return true;
+                }
+            } elseif (str_contains($lowerText, $term)) {
+                return true;
             }
         }
 
-        $hasSedangKeyword = false;
-        foreach (self::FASILITAS_SEDANG_KEYWORDS as $kw) {
-            if (str_contains($text, $kw)) {
-                $hasSedangKeyword = true;
-                break;
-            }
-        }
+        return false;
+    }
+
+    /**
+     * @param array<int, array{term: string, is_regex: bool}> $beratKeywords
+     * @param array<int, array{term: string, is_regex: bool}> $sedangKeywords
+     */
+    private function assessFasilitas(
+        string $originalText,
+        string $text,
+        array $safetyFlags,
+        bool $hasPhoto,
+        string $lokasi,
+        array $beratKeywords,
+        array $sedangKeywords
+    ): array {
+        $hasBeratKeyword = $this->matchesAnyEntry($beratKeywords, $originalText, $text);
+        $hasSedangKeyword = $this->matchesAnyEntry($sedangKeywords, $originalText, $text);
 
         if (count($safetyFlags) > 0 || $hasBeratKeyword) {
             $severity = 'berat';
@@ -212,23 +188,21 @@ class AiSeverityAssessor
         ];
     }
 
-    private function assessKebersihan(string $text, array $safetyFlags, bool $hasPhoto, string $lokasi): array
-    {
-        $hasBeratKeyword = false;
-        foreach (self::KEBERSIHAN_BERAT_KEYWORDS as $kw) {
-            if (str_contains($text, $kw)) {
-                $hasBeratKeyword = true;
-                break;
-            }
-        }
-
-        $hasSedangKeyword = false;
-        foreach (self::KEBERSIHAN_SEDANG_KEYWORDS as $kw) {
-            if (str_contains($text, $kw)) {
-                $hasSedangKeyword = true;
-                break;
-            }
-        }
+    /**
+     * @param array<int, array{term: string, is_regex: bool}> $beratKeywords
+     * @param array<int, array{term: string, is_regex: bool}> $sedangKeywords
+     */
+    private function assessKebersihan(
+        string $originalText,
+        string $text,
+        array $safetyFlags,
+        bool $hasPhoto,
+        string $lokasi,
+        array $beratKeywords,
+        array $sedangKeywords
+    ): array {
+        $hasBeratKeyword = $this->matchesAnyEntry($beratKeywords, $originalText, $text);
+        $hasSedangKeyword = $this->matchesAnyEntry($sedangKeywords, $originalText, $text);
 
         if (count($safetyFlags) > 0 || $hasBeratKeyword) {
             $severity = 'berat';
@@ -273,4 +247,3 @@ class AiSeverityAssessor
         ];
     }
 }
-

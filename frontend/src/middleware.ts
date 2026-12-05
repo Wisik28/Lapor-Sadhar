@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const PUBLIC_ROUTES = ['/login', '/register', '/admin/login', '/admin/forgot-password', '/forgot-password'];
 
-const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/dashboard', '/admin/ubah-status', '/admin/riwayat'];
+const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/dashboard', '/admin/ubah-status', '/admin/riwayat', '/admin/kata-kunci'];
 
 const PROTECTED_ROUTES = [
   '/buat-laporan',

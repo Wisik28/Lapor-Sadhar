@@ -66,10 +66,12 @@ class ReportSimilarityGroupingTest extends TestCase
     private function enableGeminiConfig(float $threshold = 0.75): void
     {
         config()->set('services.gemini.api_key', 'test-fake-gemini-key');
-        config()->set('services.gemini.model', 'gemini-2.5-flash');
+        config()->set('services.gemini.model', 'gemini-3.5-flash-lite');
         config()->set('services.gemini.base_url', 'https://generativelanguage.googleapis.com/v1beta');
         config()->set('services.gemini.similarity_enabled', true);
         config()->set('services.gemini.similarity_threshold', $threshold);
+        config()->set('services.gemini.candidate_window_days', 14);
+        config()->set('services.gemini.max_candidates', 10);
     }
 
     private function fakeGeminiJsonResponse(bool $isSimilar, float $confidence, string $reason): array
@@ -154,14 +156,17 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'Kampus I, Ruang Kelas 204',
         ]);
 
-        // 5. Laporan aktif beda nomor ruangan (205 vs 204)
-        $service->createLaporan([
+        // 5. Laporan aktif di luar rentang waktu kandidat (> 14 hari lalu)
+        $oldReport = $service->createLaporan([
             'nim'              => '235314101',
             'kategori_laporan' => 'Fasilitas',
-            'deskripsi'        => 'Kipas angin ruang 205 mati',
-            'tanggal_kejadian' => now()->toDateString(),
+            'deskripsi'        => 'Kipas angin ruang 204 mati bulan lalu',
+            'tanggal_kejadian' => now()->subDays(20)->toDateString(),
             'lokasi_kampus'    => 'Kampus 3',
-            'lokasi'           => 'Kampus III, Ruang Kelas 205',
+            'lokasi'           => 'Kampus III, Ruang Kelas 204',
+        ]);
+        Laporan::where('id_laporan', $oldReport->id_laporan)->update([
+            'tanggal_buat' => now()->subDays(20),
         ]);
 
         // Laporan baru dari pelapor berbeda di Ruang Kelas 204 Kampus 3 kategori Fasilitas -> tidak ada kandidat aktif yang cocok
@@ -206,11 +211,25 @@ class ReportSimilarityGroupingTest extends TestCase
                 $geminiCallCount++;
                 $capturedRequests[] = $request;
 
+                $promptText = (string) ($request->data()['contents'][0]['parts'][0]['text'] ?? '');
+                $involvesLab = str_contains(strtolower($promptText), 'laboratorium jaringan');
+
+                if ($involvesLab) {
+                    return Http::response(
+                        $this->fakeGeminiJsonResponse(
+                            false,
+                            0.95,
+                            'Objek dan lokasi berbeda: AC Laboratorium Jaringan 1 vs cat dinding Ruang Kelas 204.'
+                        ),
+                        200
+                    );
+                }
+
                 return Http::response(
                     $this->fakeGeminiJsonResponse(
                         true,
                         0.91,
-                        'Kedua laporan merujuk pada kipas angin rusak yang sama di Ruang Kelas 204.'
+                        'Kedua laporan merujuk pada kerusakan cat dinding yang sama di Ruang Kelas 204.'
                     ),
                     200
                 );
@@ -241,7 +260,7 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'Kampus III, Laboratorium Jaringan 1',
         ]);
 
-        // Laporan A (Pelapor 1) - ringan/minor sehingga tanpa eskalasi skor tidak 100
+        // Laporan A (Pelapor 1) - dibandingkan dengan otherReport (bukan serupa -> tetap terpisah)
         $laporanA = $service->createLaporan([
             'nim'              => '235314201',
             'kategori_laporan' => 'Fasilitas',
@@ -251,9 +270,11 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'Kampus III, Ruang Kelas 204',
             'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/foto_a.jpg',
         ]);
-        $this->assertSame(0, $geminiCallCount);
+        $this->assertNull($laporanA->fresh()->group_id);
+        $callsAfterA = $geminiCallCount;
+        $this->assertSame(1, $callsAfterA);
 
-        // Laporan B (Pelapor 2) -> 1 panggilan Gemini -> tergabung dalam grup, belum eskalasi (2 pelapor unik)
+        // Laporan B (Pelapor 2) -> kandidat Ruang Kelas 204 diprioritaskan pertama -> 1 panggilan Gemini -> tergabung dalam grup
         $laporanB = $service->createLaporan([
             'nim'              => '235314202',
             'kategori_laporan' => 'Fasilitas',
@@ -263,12 +284,12 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'kampus 3,   ruang kelas 204 ',
             'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/foto_b.jpg',
         ]);
-        $this->assertSame(1, $geminiCallCount);
+        $this->assertSame($callsAfterA + 1, $geminiCallCount);
 
         // Pastikan panggilan Gemini benar-benar multimodal (mengirim header x-goog-api-key + inline_data gambar kedua laporan)
-        $firstReq = $capturedRequests[0];
-        $this->assertTrue($firstReq->hasHeader('x-goog-api-key', 'test-fake-gemini-key'));
-        $parts = $firstReq->data()['contents'][0]['parts'] ?? [];
+        $matchedReq = $capturedRequests[$callsAfterA];
+        $this->assertTrue($matchedReq->hasHeader('x-goog-api-key', 'test-fake-gemini-key'));
+        $parts = $matchedReq->data()['contents'][0]['parts'] ?? [];
         $inlineImages = array_values(array_filter($parts, static fn (array $p): bool => isset($p['inline_data'])));
         $this->assertCount(2, $inlineImages, 'Verifikasi multimodal harus mengirim foto kandidat dan foto laporan baru sebagai inline_data.');
 
@@ -285,6 +306,7 @@ class ReportSimilarityGroupingTest extends TestCase
 
         // Pelapor 1 mengirim lagi laporan serupa (total 3 laporan, namun tetap 2 pelapor unik!)
         // Hanya boleh 1 panggilan AI (1 tiket representatif grup, bukan membandingkan dengan A dan B sekaligus)
+        $callsBeforeA2 = $geminiCallCount;
         $laporanA2 = $service->createLaporan([
             'nim'              => '235314201',
             'kategori_laporan' => 'Fasilitas',
@@ -293,7 +315,7 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi_kampus'    => 'Kampus 3',
             'lokasi'           => 'Kampus III, Ruang Kelas 204',
         ]);
-        $this->assertSame(2, $geminiCallCount, 'Hanya 1 tiket representatif per grup yang boleh dikirim ke AI.');
+        $this->assertSame($callsBeforeA2 + 1, $geminiCallCount, 'Hanya 1 tiket representatif per grup yang boleh dikirim ke AI.');
 
         $group->refresh();
         $this->assertSame(3, $group->total_laporan_count);
@@ -301,6 +323,7 @@ class ReportSimilarityGroupingTest extends TestCase
         $this->assertFalse($group->is_escalated, '1 user yang mengirim berulang tetap dihitung 1 pelapor unik.');
 
         // Laporan C (Pelapor 3 berbeda) -> mencapai 3 pelapor unik -> ESKALASI OTOMATIS seluruh grup!
+        $callsBeforeC = $geminiCallCount;
         $laporanC = $service->createLaporan([
             'nim'              => '235314203',
             'kategori_laporan' => 'Fasilitas',
@@ -310,7 +333,7 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'Kampus III, Ruang Kelas 204',
             'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/foto_c.jpg',
         ]);
-        $this->assertSame(3, $geminiCallCount);
+        $this->assertSame($callsBeforeC + 1, $geminiCallCount);
 
         $group->refresh();
         $this->assertTrue($group->is_escalated);
@@ -329,6 +352,7 @@ class ReportSimilarityGroupingTest extends TestCase
         }
 
         // Laporan D (Pelapor 4 berbeda) -> otomatis masuk grup yang sama dengan prioritas tertinggi juga
+        $callsBeforeD = $geminiCallCount;
         $laporanD = $service->createLaporan([
             'nim'              => '235314204',
             'kategori_laporan' => 'Fasilitas',
@@ -338,7 +362,7 @@ class ReportSimilarityGroupingTest extends TestCase
             'lokasi'           => 'Kampus III, Ruang Kelas 204',
             'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/foto_d.jpg',
         ]);
-        $this->assertSame(4, $geminiCallCount);
+        $this->assertSame($callsBeforeD + 1, $geminiCallCount);
 
         $assessmentD = PriorityAssessment::where('id_laporan', $laporanD->id_laporan)->firstOrFail();
         $this->assertSame(100, $assessmentD->priority_score);
@@ -631,5 +655,173 @@ class ReportSimilarityGroupingTest extends TestCase
             $this->assertContains('Proses', $statusHistory);
             $this->assertContains('Selesai', $statusHistory);
         }
+    }
+
+    public function test_free_text_location_variations_on_same_campus_are_grouped_escalated_and_exposed_to_admin_dashboard(): void
+    {
+        $this->app->make(AdminSeeder::class)->run();
+        $blu1Token = $this->createAdminToken('kepala_bagian_blu_1');
+
+        $this->enableGeminiConfig(0.75);
+        $geminiCalls = 0;
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => function () use (&$geminiCalls) {
+                $geminiCalls++;
+
+                return Http::response(
+                    $this->fakeGeminiJsonResponse(
+                        true,
+                        0.93,
+                        'Ketiga laporan merujuk pada tumpukan sampah makanan yang sama di sekitar Auditorium Kampus 1.'
+                    ),
+                    200
+                );
+            },
+            'https://res.cloudinary.com/*' => Http::response(
+                base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='),
+                200,
+                ['Content-Type' => 'image/png']
+            ),
+        ]);
+
+        $this->createMahasiswaWithToken('235314601', 'Cahyo Suseno');
+        $this->createMahasiswaWithToken('235314602', 'Suseno');
+        $this->createMahasiswaWithToken('235314603', 'Wisik Suseno');
+
+        /** @var LaporanService $service */
+        $service = app(LaporanService::class);
+
+        $lap1 = $service->createLaporan([
+            'nim'              => '235314601',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'ada sampah kotak makanan yang begitu banyak',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, sebelah auditorium',
+            'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/sampah1.jpg',
+        ]);
+        $lap2 = $service->createLaporan([
+            'nim'              => '235314602',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'ada sampah makanan',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, dekat auditorium driyarkara',
+            'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/sampah2.jpg',
+        ]);
+        $lap3 = $service->createLaporan([
+            'nim'              => '235314603',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'banyak sampah yang menumpuk',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, sebelah utara gedung auditorium',
+            'foto'             => 'https://res.cloudinary.com/demo/image/upload/v1/sampah3.jpg',
+        ]);
+
+        $this->assertSame(2, $geminiCalls);
+
+        $lap1->refresh();
+        $lap2->refresh();
+        $lap3->refresh();
+
+        $this->assertNotNull($lap1->group_id);
+        $this->assertSame($lap1->group_id, $lap2->group_id);
+        $this->assertSame($lap1->group_id, $lap3->group_id);
+
+        // Endpoint Dashboard Aktif (/api/admin/laporan?grouped=1) harus mengirim 1 baris representatif + prioritas + metadata grup
+        $dashboardRes = $this->withToken($blu1Token)
+            ->getJson('/api/admin/laporan?include_foto=0&grouped=1')
+            ->assertOk();
+
+        $dashboardRows = $dashboardRes->json('data');
+        $this->assertCount(1, $dashboardRows);
+        $this->assertSame($lap1->id_laporan, $dashboardRows[0]['id_laporan']);
+        $this->assertTrue($dashboardRows[0]['is_grouped']);
+        $this->assertSame(3, $dashboardRows[0]['group_member_count']);
+        $this->assertSame(3, $dashboardRows[0]['similar_count']);
+        $this->assertSame(3, $dashboardRows[0]['group_unique_reporters']);
+        $this->assertTrue($dashboardRows[0]['is_group_escalated']);
+        $this->assertSame(100, $dashboardRows[0]['priority_score']);
+        $this->assertSame('kritis', $dashboardRows[0]['priority_level']);
+        $this->assertEqualsCanonicalizing(
+            [$lap1->id_laporan, $lap2->id_laporan, $lap3->id_laporan],
+            $dashboardRows[0]['group_member_ids']
+        );
+
+        // Detail endpoint (/api/admin/laporan/{id}) memuat daftar anggota grup lengkap beserta foto & lokasi manual
+        $detailRes = $this->withToken($blu1Token)
+            ->getJson("/api/admin/laporan/{$lap1->id_laporan}")
+            ->assertOk();
+
+        $this->assertSame(3, $detailRes->json('data.group.total_laporan_count'));
+        $this->assertTrue($detailRes->json('data.group.is_escalated'));
+        $this->assertCount(3, $detailRes->json('data.group.members'));
+        $this->assertSame('Kampus I, dekat auditorium driyarkara', $detailRes->json('data.group.members.1.lokasi'));
+    }
+
+    public function test_group_similar_artisan_command_reprocesses_existing_ungrouped_reports(): void
+    {
+        // Buat 3 laporan saat Gemini nonaktif (simulasi data lama belum ter-group)
+        config()->set('services.gemini.similarity_enabled', false);
+
+        $this->createMahasiswaWithToken('235314701', 'Pelapor Satu');
+        $this->createMahasiswaWithToken('235314702', 'Pelapor Dua');
+        $this->createMahasiswaWithToken('235314703', 'Pelapor Tiga');
+
+        /** @var LaporanService $service */
+        $service = app(LaporanService::class);
+
+        $r1 = $service->createLaporan([
+            'nim'              => '235314701',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'Sampah menumpuk sebelah auditorium',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, sebelah auditorium',
+        ]);
+        $r2 = $service->createLaporan([
+            'nim'              => '235314702',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'Tumpukan sampah dekat auditorium driyarkara',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, dekat auditorium driyarkara',
+        ]);
+        $r3 = $service->createLaporan([
+            'nim'              => '235314703',
+            'kategori_laporan' => 'Kebersihan',
+            'deskripsi'        => 'Sampah banyak utara gedung auditorium',
+            'tanggal_kejadian' => now()->toDateString(),
+            'lokasi_kampus'    => 'Kampus 1',
+            'lokasi'           => 'Kampus I, sebelah utara gedung auditorium',
+        ]);
+
+        $this->assertNull($r1->fresh()->group_id);
+        $this->assertNull($r2->fresh()->group_id);
+        $this->assertNull($r3->fresh()->group_id);
+
+        // Aktifkan Gemini dan jalankan ulang command untuk ketiga ID
+        $this->enableGeminiConfig(0.75);
+        Http::fake([
+            'https://generativelanguage.googleapis.com/*' => Http::response(
+                $this->fakeGeminiJsonResponse(true, 0.92, 'Masalah sampah yang sama di area auditorium Kampus 1.'),
+                200
+            ),
+        ]);
+
+        $idsArg = implode(',', [$r1->id_laporan, $r2->id_laporan, $r3->id_laporan]);
+        $this->artisan('laporan:group-similar', ['--ids' => $idsArg])
+            ->assertSuccessful();
+
+        $this->assertNotNull($r1->fresh()->group_id);
+        $this->assertSame($r1->fresh()->group_id, $r2->fresh()->group_id);
+        $this->assertSame($r1->fresh()->group_id, $r3->fresh()->group_id);
+
+        $group = LaporanGroup::findOrFail($r1->fresh()->group_id);
+        $this->assertSame(3, $group->unique_reporter_count);
+        $this->assertTrue($group->is_escalated);
+        $this->assertSame(100, PriorityAssessment::where('id_laporan', $r1->id_laporan)->value('priority_score'));
     }
 }

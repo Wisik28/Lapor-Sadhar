@@ -60,6 +60,37 @@ export interface StatusLaporan {
   tanggal_merubah: string;
 }
 
+export interface LaporanGroupMember {
+  id_laporan: number;
+  is_primary: boolean;
+  nim?: string;
+  nama_pelapor: string;
+  tipe_user?: string | null;
+  kategori_laporan?: string;
+  deskripsi?: string;
+  lokasi_kampus?: string | null;
+  lokasi?: string;
+  tanggal_buat?: string;
+  tanggal_kejadian?: string;
+  foto?: string | string[] | null;
+  status_terkini?: string;
+  pesan_tanggapan?: string;
+  similarity_confidence?: number | null;
+  similarity_reason?: string | null;
+}
+
+export interface LaporanGroupDetail {
+  id: number;
+  primary_laporan_id: number | null;
+  total_laporan_count: number;
+  unique_reporter_count: number;
+  is_escalated: boolean;
+  escalated_at?: string | null;
+  similarity_confidence?: number | null;
+  similarity_reason?: string | null;
+  members: LaporanGroupMember[];
+}
+
 export interface LaporanItem {
   id_laporan: number;
   nim: string;
@@ -76,6 +107,21 @@ export interface LaporanItem {
   status_terkini: "Terkirim" | "Diverifikasi" | "Sedang Diverifikasi" | "Terverifikasi" | "Proses" | "Diproses" | "Selesai" | "Ditolak";
   riwayat_status: StatusLaporan[];
   pesan_tanggapan?: string | null;
+  priority_score?: number;
+  priority_level?: "kritis" | "tinggi" | "sedang" | "rendah";
+  severity_level?: "berat" | "sedang" | "ringan";
+  group_id?: number | null;
+  is_grouped?: boolean;
+  similar_count?: number;
+  group_member_count?: number;
+  group_unique_reporters?: number;
+  group_primary_laporan_id?: number | null;
+  is_group_escalated?: boolean;
+  group_escalated_at?: string | null;
+  group_member_ids?: number[];
+  similarity_confidence?: number | null;
+  similarity_reason?: string | null;
+  group?: LaporanGroupDetail | null;
 }
 
 export interface LaporanResponse {
@@ -713,12 +759,13 @@ export const laporanApi = {
 // ─── Admin Laporan API ──────────────────────────────────────────────────────
 
 export const adminLaporanApi = {
-  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination & kontrol kolom foto */
-  async getAll(params?: { page?: number; per_page?: number; include_foto?: boolean }) {
+  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination, grouping & kontrol kolom foto */
+  async getAll(params?: { page?: number; per_page?: number; include_foto?: boolean; grouped?: boolean }) {
     const searchParams = new URLSearchParams();
     if (params?.page) searchParams.set("page", String(params.page));
     if (params?.per_page) searchParams.set("per_page", String(params.per_page));
     if (params?.include_foto === false) searchParams.set("include_foto", "0");
+    if (params?.grouped === true) searchParams.set("grouped", "1");
 
     const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
     const response = await safeFetch(`${API_BASE_URL}/admin/laporan${query}`, {
@@ -956,6 +1003,7 @@ export interface AdminNotificationsFetchResult {
   not_modified: boolean;
   etag?: string | null;
   unread_count: number;
+  visible_count?: number;
   latest_id: number;
   server_time?: string;
   data: AdminNotificationItem[];
@@ -966,12 +1014,22 @@ export const adminNotificationApi = {
   async getList(params?: {
     limit?: number;
     unread_only?: boolean;
+    timezone?: string;
     etag?: string | null;
     signal?: AbortSignal;
   }): Promise<AdminNotificationsFetchResult> {
     const searchParams = new URLSearchParams();
     if (params?.limit) searchParams.set("limit", String(params.limit));
     if (params?.unread_only) searchParams.set("unread_only", "1");
+
+    const resolvedTimezone =
+      params?.timezone ||
+      (typeof Intl !== "undefined"
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone
+        : undefined);
+    if (resolvedTimezone) {
+      searchParams.set("tz", resolvedTimezone);
+    }
 
     const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
     const headers: Record<string, string> = {
@@ -1017,6 +1075,12 @@ export const adminNotificationApi = {
       not_modified: false,
       etag: response.headers.get("ETag"),
       unread_count: Number(result?.unread_count ?? 0),
+      visible_count:
+        result?.visible_count !== undefined
+          ? Number(result.visible_count)
+          : Array.isArray(result?.data)
+            ? result.data.length
+            : 0,
       latest_id: Number(result?.latest_id ?? 0),
       server_time: result?.server_time,
       data: Array.isArray(result?.data) ? result.data : [],
@@ -1085,6 +1149,236 @@ export const adminNotificationApi = {
     return {
       unread_count: Number(result?.unread_count ?? 0),
       updated_count: Number(result?.updated_count ?? 0),
+    };
+  },
+};
+
+// ─── Admin Severity Keywords API ────────────────────────────────────────────
+
+export type SeverityKeywordType = "keyword" | "safety_flag" | "injection";
+
+export interface SeverityKeywordItem {
+  id: number;
+  type: SeverityKeywordType;
+  category: "fasilitas" | "kebersihan" | string | null;
+  severity: "berat" | "sedang" | null;
+  group_key: string | null;
+  term: string;
+  is_regex: boolean;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface SeverityKeywordCounts {
+  keyword: number;
+  safety_flag: number;
+  injection: number;
+  total: number;
+  active_total: number;
+}
+
+export interface SeverityKeywordPayload {
+  type: SeverityKeywordType;
+  category?: "fasilitas" | "kebersihan" | null;
+  severity?: "berat" | "sedang" | null;
+  group_key?: string | null;
+  term: string;
+  is_regex?: boolean;
+  is_active?: boolean;
+}
+
+export const severityKeywordApi = {
+  async getList(params?: {
+    type?: SeverityKeywordType;
+    category?: string;
+    severity?: string;
+    group_key?: string;
+    is_active?: boolean;
+    search?: string;
+    signal?: AbortSignal;
+  }): Promise<{
+    data: SeverityKeywordItem[];
+    counts: SeverityKeywordCounts;
+  }> {
+    const searchParams = new URLSearchParams();
+    if (params?.type) searchParams.set("type", params.type);
+    if (params?.category) searchParams.set("category", params.category);
+    if (params?.severity) searchParams.set("severity", params.severity);
+    if (params?.group_key) searchParams.set("group_key", params.group_key);
+    if (params?.is_active !== undefined) {
+      searchParams.set("is_active", String(params.is_active));
+    }
+    if (params?.search) searchParams.set("search", params.search);
+
+    const qs = searchParams.toString();
+    const response = await safeFetch(
+      `${API_BASE_URL}/admin/priority/severity-keywords${qs ? `?${qs}` : ""}`,
+      {
+        method: "GET",
+        headers: getAuthHeaders(true),
+        cache: "no-store",
+        signal: params?.signal,
+      },
+      "load"
+    );
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        extractResponseErrorMessage(
+          response,
+          result,
+          "load",
+          "Gagal memuat daftar kata kunci keparahan."
+        )
+      );
+    }
+
+    return {
+      data: Array.isArray(result?.data) ? result.data : [],
+      counts: result?.counts ?? {
+        keyword: 0,
+        safety_flag: 0,
+        injection: 0,
+        total: 0,
+        active_total: 0,
+      },
+    };
+  },
+
+  async create(payload: SeverityKeywordPayload): Promise<{
+    message: string;
+    data: SeverityKeywordItem;
+    counts: SeverityKeywordCounts;
+  }> {
+    const response = await safeFetch(
+      `${API_BASE_URL}/admin/priority/severity-keywords`,
+      {
+        method: "POST",
+        headers: getAuthHeaders(true),
+        body: JSON.stringify(payload),
+      },
+      "submit"
+    );
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.data) {
+      throw new Error(
+        extractResponseErrorMessage(
+          response,
+          result,
+          "submit",
+          "Gagal menambahkan aturan kata kunci."
+        )
+      );
+    }
+
+    return {
+      message: result.message || "Aturan kata kunci berhasil ditambahkan.",
+      data: result.data,
+      counts: result.counts,
+    };
+  },
+
+  async update(
+    id: number,
+    payload: SeverityKeywordPayload
+  ): Promise<{
+    message: string;
+    data: SeverityKeywordItem;
+    counts: SeverityKeywordCounts;
+  }> {
+    const response = await safeFetch(
+      `${API_BASE_URL}/admin/priority/severity-keywords/${id}`,
+      {
+        method: "PUT",
+        headers: getAuthHeaders(true),
+        body: JSON.stringify(payload),
+      },
+      "submit"
+    );
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.data) {
+      throw new Error(
+        extractResponseErrorMessage(
+          response,
+          result,
+          "submit",
+          "Gagal memperbarui aturan kata kunci."
+        )
+      );
+    }
+
+    return {
+      message: result.message || "Aturan kata kunci berhasil diperbarui.",
+      data: result.data,
+      counts: result.counts,
+    };
+  },
+
+  async toggle(id: number): Promise<{
+    message: string;
+    data: SeverityKeywordItem;
+    counts: SeverityKeywordCounts;
+  }> {
+    const response = await safeFetch(
+      `${API_BASE_URL}/admin/priority/severity-keywords/${id}/toggle`,
+      {
+        method: "PATCH",
+        headers: getAuthHeaders(true),
+      },
+      "action"
+    );
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.data) {
+      throw new Error(
+        extractResponseErrorMessage(
+          response,
+          result,
+          "action",
+          "Gagal mengubah status aturan kata kunci."
+        )
+      );
+    }
+
+    return {
+      message: result.message || "Status aturan kata kunci diperbarui.",
+      data: result.data,
+      counts: result.counts,
+    };
+  },
+
+  async remove(id: number): Promise<{
+    message: string;
+    counts: SeverityKeywordCounts;
+  }> {
+    const response = await safeFetch(
+      `${API_BASE_URL}/admin/priority/severity-keywords/${id}`,
+      {
+        method: "DELETE",
+        headers: getAuthHeaders(true),
+      },
+      "action"
+    );
+
+    const result = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        extractResponseErrorMessage(
+          response,
+          result,
+          "action",
+          "Gagal menghapus aturan kata kunci."
+        )
+      );
+    }
+
+    return {
+      message: result?.message || "Aturan kata kunci berhasil dihapus.",
+      counts: result?.counts,
     };
   },
 };

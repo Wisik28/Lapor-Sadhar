@@ -8,6 +8,7 @@ import {
   Menu,
   X,
   LogOut,
+  Tags,
   User,
 } from "lucide-react";
 import { authApi } from "@/lib/api";
@@ -175,18 +176,30 @@ export default function AdminNavbar({
                     <p className="text-[11px] text-slate-500 truncate mt-0.5">{adminRole}</p>
                   </div>
 
-                  <div className="py-1">
-                    <Link
-                      href="/admin/account"
-                      onClick={() => setProfileDropdownOpen(false)}
-                      className="flex items-center gap-2.5 px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-[#7A0C0C] transition-colors"
-                    >
-                      <User className="w-4 h-4 text-slate-400" />
-                      <span>Pengaturan Akun</span>
-                    </Link>
-                  </div>
+                  {!isReadOnly && (
+                    <div className="py-1">
+                      <Link
+                        href="/admin/kata-kunci"
+                        onClick={() => setProfileDropdownOpen(false)}
+                        className={`flex items-center gap-2.5 px-4 py-2 text-xs font-medium transition-colors ${
+                          pathname === "/admin/kata-kunci"
+                            ? "bg-[#EBD8D8]/60 text-[#7A0C0C] font-semibold"
+                            : "text-slate-700 hover:bg-slate-50 hover:text-[#7A0C0C]"
+                        }`}
+                      >
+                        <Tags
+                          className={`w-4 h-4 ${
+                            pathname === "/admin/kata-kunci"
+                              ? "text-[#7A0C0C]"
+                              : "text-slate-400"
+                          }`}
+                        />
+                        <span>Kata Kunci Keparahan</span>
+                      </Link>
+                    </div>
+                  )}
 
-                  <div className="pt-1 border-t border-slate-100">
+                  <div className={isReadOnly ? "pt-1" : "pt-1 border-t border-slate-100"}>
                     <button
                       type="button"
                       onClick={() => {
