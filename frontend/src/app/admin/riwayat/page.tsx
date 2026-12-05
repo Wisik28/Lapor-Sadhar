@@ -37,7 +37,6 @@ import {
   X,
   XCircle,
   MapPin,
-  AlertCircle,
   ShieldCheck,
   Lock,
   ZoomIn,
@@ -81,15 +80,6 @@ interface LaporanItem {
   riwayat_status?: RiwayatStatus[];
 }
 
-const STATUS_LIST: StatusValue[] = [
-  "Terkirim",
-  "Sedang Diverifikasi",
-  "Terverifikasi",
-  "Proses",
-  "Selesai",
-  "Ditolak",
-];
-
 const ARCHIVED_STATUS_LIST: StatusValue[] = ["Selesai", "Ditolak"];
 
 const STATUS_LABEL: Record<StatusValue, string> = {
@@ -129,41 +119,20 @@ function normalizeStatus(value?: string): StatusValue {
   return "Terkirim";
 }
 
-function getStatusBadgeStyle(status: StatusValue): {
-  badge: string;
-  dot: string;
-} {
+function getStatusBadgeClass(status: StatusValue): string {
   switch (status) {
     case "Terkirim":
-      return {
-        badge: "bg-blue-100 text-blue-700 border-blue-200",
-        dot: "bg-blue-600",
-      };
+      return "bg-blue-100 text-blue-700 border-blue-200";
     case "Sedang Diverifikasi":
-      return {
-        badge: "bg-amber-100 text-amber-700 border-amber-200",
-        dot: "bg-amber-600",
-      };
+      return "bg-amber-100 text-amber-700 border-amber-200";
     case "Terverifikasi":
-      return {
-        badge: "bg-indigo-100 text-indigo-700 border-indigo-200",
-        dot: "bg-indigo-600",
-      };
+      return "bg-indigo-100 text-indigo-700 border-indigo-200";
     case "Proses":
-      return {
-        badge: "bg-purple-100 text-[#7A0C0C] border-purple-200",
-        dot: "bg-[#7A0C0C]",
-      };
+      return "bg-purple-100 text-[#7A0C0C] border-purple-200";
     case "Selesai":
-      return {
-        badge: "bg-green-100 text-green-700 border-green-200",
-        dot: "bg-green-600",
-      };
+      return "bg-green-100 text-green-700 border-green-200";
     case "Ditolak":
-      return {
-        badge: "bg-red-100 text-red-700 border-red-200",
-        dot: "bg-red-600",
-      };
+      return "bg-red-100 text-red-700 border-red-200";
   }
 }
 
@@ -296,13 +265,21 @@ export default function AdminRiwayatLaporanPage() {
         setLaporanList((prev) =>
           prev.map((row) =>
             row.id_laporan === item.id_laporan
-              ? { ...row, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+              ? {
+                  ...row,
+                  foto: loadedFoto,
+                  has_foto: loadedFoto !== null && loadedFoto !== "",
+                }
               : row
           )
         );
         setSelectedDetail((prev) =>
           prev && prev.id_laporan === item.id_laporan
-            ? { ...prev, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+            ? {
+                ...prev,
+                foto: loadedFoto,
+                has_foto: loadedFoto !== null && loadedFoto !== "",
+              }
             : prev
         );
       }
@@ -383,7 +360,10 @@ export default function AdminRiwayatLaporanPage() {
         const found = normalizedData.find(
           (item) => item.id_laporan === prev.id_laporan
         );
-        if (!found || !isArchivedLaporanStatus(found.status_terkini ?? found.status_laporan)) {
+        if (
+          !found ||
+          !isArchivedLaporanStatus(found.status_terkini ?? found.status_laporan)
+        ) {
           return null;
         }
         return found;
@@ -437,7 +417,7 @@ export default function AdminRiwayatLaporanPage() {
     };
   }, [fetchAllLaporanAdmin, isRestrictedRole]);
 
-  // Pemisahan dinamis: Riwayat Laporan hanya menampilkan arsip laporan Selesai & Ditolak
+  // Riwayat Laporan hanya menampilkan arsip laporan Selesai & Ditolak
   const archivedLaporanList = useMemo(
     () =>
       laporanList.filter((item) =>
@@ -537,11 +517,11 @@ export default function AdminRiwayatLaporanPage() {
 
   const renderStatusBadge = (rawStatus?: string) => {
     const status = normalizeStatus(rawStatus);
-    const style = getStatusBadgeStyle(status);
+    const badgeClass = getStatusBadgeClass(status);
 
     return (
       <span
-        className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${style.badge}`}
+        className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${badgeClass}`}
       >
         {STATUS_LABEL[status]}
       </span>
@@ -575,10 +555,7 @@ export default function AdminRiwayatLaporanPage() {
 
   return (
     <div className="min-h-screen w-full bg-[#F3F4F6] font-sans text-slate-800 flex flex-col">
-      <AdminNavbar
-        adminName={adminUser.nama}
-        adminRole={adminUser.role}
-      />
+      <AdminNavbar adminName={adminUser.nama} adminRole={adminUser.role} />
 
       <main className="flex-1 overflow-y-auto px-4 py-5 sm:p-6 md:p-8">
         <div className="mx-auto max-w-6xl space-y-5">
@@ -602,7 +579,9 @@ export default function AdminRiwayatLaporanPage() {
               disabled={loading}
               className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              />
               <span>Sinkronkan Data</span>
             </button>
           </div>
@@ -815,67 +794,59 @@ export default function AdminRiwayatLaporanPage() {
                     </tr>
                   ) : (
                     paginatedData.map((lap) => (
-                        <tr
-                          key={lap.id_laporan}
-                          className="hover:bg-slate-50/80 transition-colors"
-                        >
-                          <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs text-slate-500">
-                            <span className="font-bold text-slate-900 block">
-                              {getReporterIdentityLabel(lap.nim)}: {lap.nim || "-"}
-                            </span>
-                            <span className="text-[11px] text-slate-400">
-                              ID Laporan #{lap.id_laporan}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 align-middle">
-                            <p className="font-bold text-slate-900 line-clamp-1 text-xs sm:text-sm">
-                              {lap.deskripsi}
-                            </p>
-                            <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-                              <span className="shrink-0 text-red-500">📍</span>
-                              <span className="truncate">{lap.lokasi}</span>
-                            </p>
-                          </td>
-                          <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                            <span
-                              className={`inline-block px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
-                                lap.kategori_laporan === "Fasilitas"
-                                  ? "bg-blue-50 text-blue-700 border-blue-200"
-                                  : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              }`}
+                      <tr
+                        key={lap.id_laporan}
+                        className="hover:bg-slate-50/80 transition-colors"
+                      >
+                        <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs text-slate-500">
+                          <span className="font-bold text-slate-900 block">
+                            {getReporterIdentityLabel(lap.nim)}: {lap.nim || "-"}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            ID Laporan #{lap.id_laporan}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle">
+                          <p className="font-bold text-slate-900 line-clamp-1 text-xs sm:text-sm">
+                            {lap.deskripsi}
+                          </p>
+                          <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+                            <span className="shrink-0 text-red-500">📍</span>
+                            <span className="truncate">{lap.lokasi}</span>
+                          </p>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                              lap.kategori_laporan === "Fasilitas"
+                                ? "bg-blue-50 text-blue-700 border-blue-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            {lap.kategori_laporan} (
+                            {lap.kategori_laporan === "Fasilitas" ? "BPS" : "BLU"})
+                          </span>
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
+                          {renderStatusBadge(
+                            lap.status_terkini ?? lap.status_laporan
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <button
+                              onClick={() => {
+                                setSelectedDetail(lap);
+                                void ensureDetailFotoLoaded(lap);
+                              }}
+                              className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                             >
-                              {lap.kategori_laporan} (
-                              {lap.kategori_laporan === "Fasilitas" ? "BPS" : "BLU"})
-                            </span>
-                          </td>
-                          <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                            {renderStatusBadge(
-                              lap.status_terkini ?? lap.status_laporan
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-2">
-                              <button
-                                onClick={() => {
-                                  setSelectedDetail(lap);
-                                  setStatusBaru(
-                                    normalizeStatus(
-                                      lap.status_terkini ?? lap.status_laporan
-                                    )
-                                  );
-                                  setPesanTanggapan(lap.pesan_tanggapan || "");
-                                  setModalError("");
-                                  setModalSuccess("");
-                                  void ensureDetailFotoLoaded(lap);
-                                }}
-                                className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <span>Detail</span>
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                              <span>Detail</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
                     ))
                   )}
                 </tbody>
@@ -965,13 +936,19 @@ export default function AdminRiwayatLaporanPage() {
                     Laporan ini berstatus <strong>Ditolak</strong> sehingga tidak dapat ditindaklanjuti atau diubah statusnya lagi. Gunakan tombol <strong>Hapus Laporan</strong> jika ingin menghapusnya dari sistem.
                   </span>
                 </div>
+              ) : statusSekarang === "Selesai" ? (
+                <div className="bg-emerald-50/80 p-3.5 rounded-2xl border border-emerald-200 flex items-center gap-2.5 text-emerald-800 text-xs">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    Laporan ini telah berstatus <strong>Selesai</strong> ditangani sehingga tercatat sebagai arsip riwayat dan tidak memerlukan tindak lanjut lagi.
+                  </span>
+                </div>
               ) : !checkCanEditStatus(selectedDetail) ? (
                 <div className="bg-slate-100 p-3.5 rounded-2xl border border-slate-200 flex items-center gap-2.5 text-slate-600 text-xs">
                   <Lock className="w-4 h-4 text-slate-400 shrink-0" />
                   <span>
                     Role Anda (<strong>{adminUser.role}</strong>) hanya memiliki
-                    hak akses untuk <strong>melihat laporan ini</strong> dan
-                    tidak dapat menindaklanjuti statusnya.
+                    hak akses untuk <strong>melihat arsip laporan ini</strong>.
                   </span>
                 </div>
               ) : null}
@@ -1270,7 +1247,7 @@ export default function AdminRiwayatLaporanPage() {
               <p className="text-xs text-slate-400">Portal Admin USD</p>
               <div className="flex items-center gap-2">
                 {checkCanEditStatus(selectedDetail) &&
-                  statusSekarang !== "Ditolak" && (
+                  !isArchivedLaporanStatus(statusSekarang) && (
                     <button
                       type="button"
                       onClick={() => {
