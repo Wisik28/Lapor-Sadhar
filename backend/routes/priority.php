@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Priority\PriorityDashboardController;
+use App\Http\Controllers\Priority\SeverityKeywordController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -19,6 +20,13 @@ Route::middleware('admin.session')->prefix('admin/priority')->group(function () 
     Route::patch('/reports/{id}/severity', [PriorityDashboardController::class, 'updateSeverity']);
     Route::get('/summary', [PriorityDashboardController::class, 'summary']);
     Route::post('/recalculate', [PriorityDashboardController::class, 'recalculateAll']);
+
+    // Pengelolaan Kata Kunci Keparahan (khusus admin operasional, non read-only)
+    Route::get('/severity-keywords', [SeverityKeywordController::class, 'index']);
+    Route::post('/severity-keywords', [SeverityKeywordController::class, 'store']);
+    Route::put('/severity-keywords/{id}', [SeverityKeywordController::class, 'update'])->whereNumber('id');
+    Route::patch('/severity-keywords/{id}/toggle', [SeverityKeywordController::class, 'toggle'])->whereNumber('id');
+    Route::delete('/severity-keywords/{id}', [SeverityKeywordController::class, 'destroy'])->whereNumber('id');
 });
 
 // Rute Sementara untuk Halaman Pengguna (Pelapor)

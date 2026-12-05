@@ -4,6 +4,7 @@ namespace App\Services\Priority;
 
 use App\Models\Laporan;
 use App\Models\LaporanGroup;
+use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -45,10 +46,14 @@ class ReportSimilarityGroupingService
      * Jalankan deteksi hybrid untuk laporan baru setelah transaksi pembuatan laporan commit.
      * Tidak pernah melempar exception agar pengiriman laporan pelapor tetap berhasil.
      */
-    public function processNewLaporan(Laporan $newLaporan): ?LaporanGroup
+    public function processNewLaporan(Laporan $newLaporan, bool $onlyEarlierCandidates = false): ?LaporanGroup
     {
         try {
             if (! $this->hasGroupingSchema()) {
+                Log::warning('Similarity grouping skipped because grouping schema is unavailable.', [
+                    'id_laporan' => $newLaporan->id_laporan ?? null,
+                ]);
+
                 return null;
             }
 
@@ -56,8 +61,21 @@ class ReportSimilarityGroupingService
                 return LaporanGroup::find($newLaporan->group_id);
             }
 
+            $windowDays = max(1, (int) config('services.gemini.candidate_window_days', 14));
+
             // Tahap 1 — Pre-filter lokal di database (tanpa AI)
-            $representatives = $this->findStageOneRepresentatives($newLaporan);
+            $representatives = $this->findStageOneRepresentatives($newLaporan, $onlyEarlierCandidates);
+
+            Log::info('Similarity Stage 1 pre-filter completed.', [
+                'id_laporan'       => $newLaporan->id_laporan,
+                'kategori_laporan' => $newLaporan->kategori_laporan,
+                'lokasi_kampus'    => $newLaporan->lokasi_kampus,
+                'lokasi'           => $newLaporan->lokasi,
+                'window_days'      => $windowDays,
+                'candidate_count'  => $representatives->count(),
+                'candidate_ids'    => $representatives->pluck('id_laporan')->values()->all(),
+            ]);
+
             if ($representatives->isEmpty()) {
                 return null;
             }
@@ -71,16 +89,45 @@ class ReportSimilarityGroupingService
                 // Fallback wajib: jika API AI gagal / timeout / rate limit / belum dikonfigurasi,
                 // hentikan verifikasi tanpa menggagalkan penyimpanan laporan.
                 if ($verification === null) {
+                    Log::warning('Similarity Stage 2 stopped due to Gemini fallback/unavailable response.', [
+                        'new_laporan_id'       => $newLaporan->id_laporan,
+                        'candidate_laporan_id' => $candidate->id_laporan,
+                    ]);
+
                     return null;
                 }
 
-                if ($verification['is_similar'] === true && $verification['confidence'] >= $threshold) {
-                    return $this->attachToGroup(
+                $isMatched = $verification['is_similar'] === true && $verification['confidence'] >= $threshold;
+
+                Log::info('Similarity Stage 2 candidate evaluated.', [
+                    'new_laporan_id'       => $newLaporan->id_laporan,
+                    'candidate_laporan_id' => $candidate->id_laporan,
+                    'is_similar'           => $verification['is_similar'],
+                    'confidence'           => $verification['confidence'],
+                    'threshold'            => $threshold,
+                    'matched'              => $isMatched,
+                    'reason'               => $verification['reason'],
+                ]);
+
+                if ($isMatched) {
+                    $group = $this->attachToGroup(
                         $newLaporan,
                         $candidate,
                         $verification['confidence'],
                         $verification['reason']
                     );
+
+                    Log::info('Report attached to similarity group.', [
+                        'new_laporan_id'        => $newLaporan->id_laporan,
+                        'matched_candidate_id'  => $candidate->id_laporan,
+                        'group_id'              => $group->id,
+                        'primary_laporan_id'    => $group->primary_laporan_id,
+                        'total_laporan_count'   => $group->total_laporan_count,
+                        'unique_reporter_count' => $group->unique_reporter_count,
+                        'is_escalated'          => $group->is_escalated,
+                    ]);
+
+                    return $group;
                 }
             }
 
@@ -97,33 +144,45 @@ class ReportSimilarityGroupingService
 
     /**
      * Tahap 1 — Pre-filter lokal di database (tanpa memanggil AI).
-     * Kriteria kandidat:
+     * Kriteria kandidat yang dilonggarkan agar redaksi detail lokasi manual tetap dapat dinilai Gemini:
      * 1. Status belum selesai (bukan Selesai & bukan Ditolak).
      * 2. Kategori laporan sama.
-     * 3. Lokasi kampus sama.
-     * 4. Detail lokasi / ruangan sama (pencocokan ketat ternormalisasi).
-     * 5. Pelapor berbeda (nim berbeda).
-     * 6. Jika kandidat berada dalam grup, ambil hanya 1 tiket representatif (tiket utama) per grup.
+     * 3. Area/Lokasi kampus sama.
+     * 4. Pelapor berbeda (nim berbeda).
+     * 5. Masuk rentang waktu terbaru (default 14 hari terakhir).
+     * 6. Deduplikasi per grup: ambil hanya 1 tiket representatif (tiket utama) per grup,
+     *    lalu prioritaskan kandidat dengan kemiripan teks lokasi lebih dekat dan terbaru.
      *
      * @return Collection<int, Laporan>
      */
-    public function findStageOneRepresentatives(Laporan $newLaporan): Collection
+    public function findStageOneRepresentatives(Laporan $newLaporan, bool $onlyEarlierCandidates = false): Collection
     {
         $targetCampus = Laporan::normalizeCampus($newLaporan->lokasi_kampus)
             ?? Laporan::inferCampusFromLokasi($newLaporan->lokasi, null);
 
+        $windowDays = max(1, (int) config('services.gemini.candidate_window_days', 14));
+        $referenceTime = $newLaporan->tanggal_buat
+            ? Carbon::parse($newLaporan->tanggal_buat)
+            : now();
+        $windowStart = $referenceTime->copy()->subDays($windowDays);
+
         $query = Laporan::query()
-            ->where('laporan.id_laporan', '<>', $newLaporan->id_laporan)
+            ->where('laporan.id_laporan', $onlyEarlierCandidates ? '<' : '<>', $newLaporan->id_laporan)
             ->whereRaw('LOWER(laporan.kategori_laporan) = ?', [strtolower((string) $newLaporan->kategori_laporan)])
             ->where('laporan.nim', '<>', (string) $newLaporan->nim)
+            ->where('laporan.tanggal_buat', '>=', $windowStart)
             ->whereRaw(
-                "LOWER(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim')) NOT IN ('selesai', 'ditolak')"
+                "LOWER(TRIM(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim'))) NOT IN ('selesai', 'ditolak')"
             )
-            ->orderBy('laporan.tanggal_buat', 'asc')
-            ->orderBy('laporan.id_laporan', 'asc');
+            ->orderByDesc('laporan.tanggal_buat')
+            ->orderByDesc('laporan.id_laporan');
 
         if ($targetCampus !== null) {
-            $query->where('laporan.lokasi_kampus', $targetCampus);
+            $query->where(function ($q) use ($targetCampus): void {
+                $q->where('laporan.lokasi_kampus', $targetCampus)
+                    ->orWhereNull('laporan.lokasi_kampus')
+                    ->orWhere('laporan.lokasi_kampus', '');
+            });
         }
 
         $candidates = $query->get();
@@ -131,17 +190,22 @@ class ReportSimilarityGroupingService
             return collect();
         }
 
-        // Filter detail lokasi/ruangan secara ketat
-        $locationMatched = $candidates->filter(
-            fn (Laporan $candidate): bool => $this->locationNormalizer->isMatch($candidate->lokasi, $newLaporan->lokasi)
-        );
+        // Pastikan konsistensi kampus termasuk untuk data lama yang belum memiliki lokasi_kampus baku
+        if ($targetCampus !== null) {
+            $candidates = $candidates->filter(static function (Laporan $candidate) use ($targetCampus): bool {
+                $candidateCampus = Laporan::normalizeCampus($candidate->lokasi_kampus)
+                    ?? Laporan::inferCampusFromLokasi($candidate->lokasi, null);
 
-        if ($locationMatched->isEmpty()) {
+                return $candidateCampus === $targetCampus;
+            })->values();
+        }
+
+        if ($candidates->isEmpty()) {
             return collect();
         }
 
         // Deduplikasi kandidat per grup: 1 tiket representatif (primary_laporan_id) per grup
-        $groupIds = $locationMatched->pluck('group_id')->filter()->unique()->values();
+        $groupIds = $candidates->pluck('group_id')->filter()->unique()->values();
         $groupsMap = $groupIds->isNotEmpty()
             ? LaporanGroup::whereIn('id', $groupIds)->get()->keyBy('id')
             : collect();
@@ -162,13 +226,8 @@ class ReportSimilarityGroupingService
         $representatives = collect();
         $seenGroupIds = [];
         $seenLaporanIds = [];
-        $maxCandidates = max(1, (int) config('services.gemini.max_candidates', 5));
 
-        foreach ($locationMatched as $candidate) {
-            if ($representatives->count() >= $maxCandidates) {
-                break;
-            }
-
+        foreach ($candidates as $candidate) {
             if ($candidate->group_id !== null) {
                 $gid = (int) $candidate->group_id;
                 if (isset($seenGroupIds[$gid])) {
@@ -196,7 +255,59 @@ class ReportSimilarityGroupingService
             }
         }
 
-        return $representatives;
+        // Prioritaskan kandidat dengan kemiripan teks lokasi lebih dekat dan terbaru,
+        // tanpa menggugurkan kandidat dengan redaksi lokasi berbeda.
+        $targetNormLocation = $this->locationNormalizer->normalize($newLaporan->lokasi);
+        $maxCandidates = max(1, (int) config('services.gemini.max_candidates', 10));
+
+        return $representatives
+            ->sort(function (Laporan $a, Laporan $b) use ($targetNormLocation): int {
+                $scoreA = $this->computeSoftLocationScore($targetNormLocation, $a->lokasi);
+                $scoreB = $this->computeSoftLocationScore($targetNormLocation, $b->lokasi);
+
+                if (abs($scoreA - $scoreB) > 0.001) {
+                    return $scoreB <=> $scoreA;
+                }
+
+                $timeCmp = strcmp((string) $b->tanggal_buat, (string) $a->tanggal_buat);
+                if ($timeCmp !== 0) {
+                    return $timeCmp;
+                }
+
+                return (int) $b->id_laporan <=> (int) $a->id_laporan;
+            })
+            ->take($maxCandidates)
+            ->values();
+    }
+
+    /**
+     * Hitung skor relevansi lokasi lunak (0.0 - 1.0) hanya untuk mengurutkan kandidat Tahap 1.
+     */
+    private function computeSoftLocationScore(string $targetNormLocation, ?string $candidateLocation): float
+    {
+        $candNorm = $this->locationNormalizer->normalize($candidateLocation);
+        if ($targetNormLocation === '' || $candNorm === '') {
+            return 0.0;
+        }
+
+        if ($targetNormLocation === $candNorm) {
+            return 1.0;
+        }
+
+        $targetTokens = array_values(array_unique(array_filter(explode(' ', $targetNormLocation))));
+        $candTokens = array_values(array_unique(array_filter(explode(' ', $candNorm))));
+
+        $tokenScore = 0.0;
+        if ($targetTokens !== [] && $candTokens !== []) {
+            $intersection = count(array_intersect($targetTokens, $candTokens));
+            $minLen = min(count($targetTokens), count($candTokens));
+            $tokenScore = $minLen > 0 ? ($intersection / $minLen) : 0.0;
+        }
+
+        similar_text($targetNormLocation, $candNorm, $percent);
+        $textScore = $percent / 100.0;
+
+        return round((0.6 * $tokenScore) + (0.4 * $textScore), 4);
     }
 
     /**

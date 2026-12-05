@@ -68,6 +68,11 @@ class Laporan extends Model
         return $this->belongsTo(LaporanGroup::class, 'group_id', 'id');
     }
 
+    public function priorityAssessment()
+    {
+        return $this->hasOne(\App\Models\Priority\PriorityAssessment::class, 'id_laporan', 'id_laporan');
+    }
+
     /**
      * Batasi query laporan sesuai cakupan kampus dan unit admin yang sedang login.
      */

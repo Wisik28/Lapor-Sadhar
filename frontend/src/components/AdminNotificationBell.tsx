@@ -87,6 +87,30 @@ function formatTanggalKejadian(rawDate?: string | null): string {
   });
 }
 
+function isNotificationFromToday(
+  isoDate?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  if (!isoDate) return false;
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+
+  const today = new Date(nowMs);
+  return (
+    parsed.getFullYear() === today.getFullYear() &&
+    parsed.getMonth() === today.getMonth() &&
+    parsed.getDate() === today.getDate()
+  );
+}
+
+function isNotificationVisible(
+  item: AdminNotificationItem,
+  nowMs: number = Date.now()
+): boolean {
+  if (!item.is_read) return true;
+  return isNotificationFromToday(item.created_at, nowMs);
+}
+
 export default function AdminNotificationBell({
   isReadOnly = false,
 }: AdminNotificationBellProps) {
@@ -162,6 +186,7 @@ export default function AdminNotificationBell({
 
         if (!result.not_modified) {
           etagRef.current = result.etag ?? null;
+          setNowTick(Date.now());
           setNotifications(result.data);
           setUnreadCount(result.unread_count);
           setError("");
@@ -325,12 +350,17 @@ export default function AdminNotificationBell({
     };
   }, [isOpen]);
 
+  const visibleNotifications = useMemo(
+    () => notifications.filter((item) => isNotificationVisible(item, nowTick)),
+    [notifications, nowTick]
+  );
+
   const displayedNotifications = useMemo(() => {
     if (filterTab === "belum_dibaca") {
-      return notifications.filter((item) => !item.is_read);
+      return visibleNotifications.filter((item) => !item.is_read);
     }
-    return notifications;
-  }, [notifications, filterTab]);
+    return visibleNotifications;
+  }, [visibleNotifications, filterTab]);
 
   const resolveDetailRoute = useCallback(
     (idLaporan: number) => {
@@ -346,13 +376,18 @@ export default function AdminNotificationBell({
       if (item.is_read) return;
 
       setMarkingId(item.id);
-      const readAtNow = new Date().toISOString();
+      const nowMs = Date.now();
+      const readAtNow = new Date(nowMs).toISOString();
+      setNowTick(nowMs);
 
-      // Pembaruan optimistis agar respons UI langsung terasa instan
+      // Pembaruan optimistis: jika bukan notifikasi hari ini langsung hilang dari daftar;
+      // jika hari ini cukup berubah status menjadi sudah dibaca dan tetap tampil di tab "Semua".
       setNotifications((prev) =>
-        prev.map((n) =>
-          n.id === item.id ? { ...n, is_read: true, read_at: readAtNow } : n
-        )
+        prev
+          .map((n) =>
+            n.id === item.id ? { ...n, is_read: true, read_at: readAtNow } : n
+          )
+          .filter((n) => isNotificationVisible(n, nowMs))
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
       etagRef.current = null;
@@ -380,12 +415,17 @@ export default function AdminNotificationBell({
     if (unreadCount === 0 || markingAll) return;
 
     setMarkingAll(true);
-    const readAtNow = new Date().toISOString();
+    const nowMs = Date.now();
+    const readAtNow = new Date(nowMs).toISOString();
+    setNowTick(nowMs);
 
+    // Notifikasi dari hari sebelumnya langsung disembunyikan; notifikasi hari ini tetap tampil sebagai sudah dibaca.
     setNotifications((prev) =>
-      prev.map((n) =>
-        n.is_read ? n : { ...n, is_read: true, read_at: readAtNow }
-      )
+      prev
+        .map((n) =>
+          n.is_read ? n : { ...n, is_read: true, read_at: readAtNow }
+        )
+        .filter((n) => isNotificationVisible(n, nowMs))
     );
     setUnreadCount(0);
     etagRef.current = null;
@@ -542,7 +582,7 @@ export default function AdminNotificationBell({
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
                   }`}
                 >
-                  Semua ({notifications.length})
+                  Semua ({visibleNotifications.length})
                 </button>
                 <button
                   type="button"
@@ -589,52 +629,53 @@ export default function AdminNotificationBell({
             )}
 
             {/* Daftar Notifikasi */}
-            <div className="max-h-[min(65vh,420px)] overflow-y-auto divide-y divide-slate-100">
-              {loading && notifications.length === 0 ? (
-                <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-400">
+            <div className="max-h-[min(65vh,420px)] overflow-y-auto bg-slate-50/75">
+              {loading && visibleNotifications.length === 0 ? (
+                <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-400 bg-white">
                   <Loader2 className="w-5 h-5 animate-spin text-[#7A0C0C]" />
                   <p className="text-xs font-medium">Memuat notifikasi...</p>
                 </div>
               ) : displayedNotifications.length === 0 ? (
-                <div className="py-10 px-6 flex flex-col items-center justify-center text-center gap-2">
+                <div className="py-10 px-6 flex flex-col items-center justify-center text-center gap-2 bg-white">
                   <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
                     <Bell className="w-5 h-5" />
                   </div>
                   <p className="text-xs font-bold text-slate-700">
                     {filterTab === "belum_dibaca"
                       ? "Semua notifikasi sudah dibaca"
-                      : "Belum ada notifikasi"}
+                      : "Belum ada notifikasi aktif"}
                   </p>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
                     Notifikasi akan muncul otomatis saat pelapor mengirim laporan baru atau merevisi pengajuan.
                   </p>
                 </div>
               ) : (
-                displayedNotifications.map((item) => {
-                  const isRevision = item.jenis_aktivitas === "revisi_laporan";
-                  const lokasiDisplay = [item.lokasi_kampus, item.lokasi]
-                    .filter(Boolean)
-                    .join(" • ");
-                  const incidentDate = formatTanggalKejadian(item.tanggal_kejadian);
+                <div className="p-2.5 space-y-2.5">
+                  {displayedNotifications.map((item) => {
+                    const isRevision = item.jenis_aktivitas === "revisi_laporan";
+                    const lokasiDisplay = [item.lokasi_kampus, item.lokasi]
+                      .filter(Boolean)
+                      .join(" • ");
+                    const incidentDate = formatTanggalKejadian(item.tanggal_kejadian);
 
-                  return (
-                    <div
-                      key={item.id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleOpenNotification(item)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleOpenNotification(item);
-                        }
-                      }}
-                      className={`p-3.5 transition-colors cursor-pointer outline-none focus-visible:bg-slate-100 ${
-                        item.is_read
-                          ? "bg-white hover:bg-slate-50/90"
-                          : "bg-red-50/40 hover:bg-red-50/75"
-                      }`}
-                    >
+                    return (
+                      <div
+                        key={item.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenNotification(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOpenNotification(item);
+                          }
+                        }}
+                        className={`p-3.5 rounded-xl border shadow-2xs transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C] ${
+                          item.is_read
+                            ? "bg-white border-slate-300/90 hover:border-slate-400 hover:bg-slate-50/80"
+                            : "bg-red-50/55 border-red-300/90 hover:border-red-400 hover:bg-red-50/80"
+                        }`}
+                      >
                       <div className="flex items-start gap-3">
                         {/* Ikon Jenis Aktivitas */}
                         <div
@@ -766,7 +807,8 @@ export default function AdminNotificationBell({
                       </div>
                     </div>
                   );
-                })
+                })}
+                </div>
               )}
             </div>
           </div>

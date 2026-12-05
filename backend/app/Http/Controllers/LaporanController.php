@@ -25,11 +25,12 @@ class LaporanController extends Controller
     private const MAX_PER_PAGE = 100;
 
     /**
-     * Cache verifikasi skema grouping per koneksi PDO untuk mencegah query skema berulang.
+     * Cache verifikasi skema grouping & prioritas per koneksi PDO untuk mencegah query skema berulang.
      *
      * @var array<int, bool>
      */
     private static array $verifiedGroupingByPdo = [];
+    private static array $verifiedAssessmentByPdo = [];
 
     private LaporanService $laporanService;
 
@@ -78,6 +79,92 @@ class LaporanController extends Controller
     }
 
     /**
+     * Periksa apakah tabel priority_assessments tersedia secara read-only.
+     */
+    private function hasAssessmentTable(): bool
+    {
+        try {
+            if (DB::connection()->getDriverName() === 'pgsql') {
+                $pdoId = spl_object_id(DB::connection()->getPdo());
+                if (! empty(self::$verifiedAssessmentByPdo[$pdoId])) {
+                    return true;
+                }
+
+                if (SchemaVerification::isVerified('priority_schema_v2')) {
+                    return self::$verifiedAssessmentByPdo[$pdoId] = true;
+                }
+
+                $hasTable = Schema::hasTable('priority_assessments');
+                if ($hasTable) {
+                    self::$verifiedAssessmentByPdo[$pdoId] = true;
+                }
+
+                return $hasTable;
+            }
+
+            return Schema::hasTable('priority_assessments');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Muat daftar ID anggota per group_id dalam satu query ringan (tanpa N+1).
+     *
+     * @param  array<int, int>  $groupIds
+     * @return array<int, array<int, int>>
+     */
+    private function loadGroupMemberIdsMap(array $groupIds): array
+    {
+        $uniqueIds = array_values(array_unique(array_filter($groupIds, static fn ($id): bool => (int) $id > 0)));
+        if ($uniqueIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('laporan')
+            ->select(['id_laporan', 'group_id'])
+            ->whereIn('group_id', $uniqueIds)
+            ->orderBy('tanggal_buat', 'asc')
+            ->orderBy('id_laporan', 'asc')
+            ->get();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $gid = (int) $row->group_id;
+            $map[$gid][] = (int) $row->id_laporan;
+        }
+
+        return $map;
+    }
+
+    /**
+     * Fallback skor prioritas apabila baris priority_assessments belum tersedia.
+     */
+    private function resolveFallbackPriority(Laporan $laporan, bool $isGroupEscalated): array
+    {
+        if ($isGroupEscalated) {
+            return [
+                'priority_score' => (int) config('priority.group_escalation.score', 100),
+                'priority_level' => (string) config('priority.group_escalation.priority_level', 'kritis'),
+                'severity_level' => (string) config('priority.group_escalation.severity_level', 'berat'),
+            ];
+        }
+
+        $skala = (int) ($laporan->skala_keparahan ?? 2);
+        if ($skala >= 4) {
+            return ['priority_score' => 75, 'priority_level' => 'tinggi', 'severity_level' => 'berat'];
+        }
+        if ($skala === 3) {
+            return ['priority_score' => 60, 'priority_level' => 'sedang', 'severity_level' => 'sedang'];
+        }
+        if ($skala === 2) {
+            return ['priority_score' => 45, 'priority_level' => 'sedang', 'severity_level' => 'sedang'];
+        }
+
+        return ['priority_score' => 25, 'priority_level' => 'rendah', 'severity_level' => 'ringan'];
+    }
+
+    /**
      * Kolom tabel laporan untuk endpoint daftar (opsional menyertakan kolom `foto`).
      *
      * @return array<int, mixed>
@@ -85,27 +172,29 @@ class LaporanController extends Controller
     private function listLaporanColumns(bool $includeFoto = true, bool $includeGrouping = false): array
     {
         $columns = [
-            'id_laporan',
-            'nim',
-            'kategori_laporan',
-            'deskripsi',
-            'tanggal_kejadian',
-            'tanggal_buat',
-            'tanggal_rubah',
-            'lokasi_kampus',
-            'lokasi',
-            'kategori_lokasi',
-            'tingkat_keparahan',
-            'skala_keparahan',
-            'pesan_tanggapan',
+            'laporan.id_laporan',
+            'laporan.nim',
+            'laporan.kategori_laporan',
+            'laporan.deskripsi',
+            'laporan.tanggal_kejadian',
+            'laporan.tanggal_buat',
+            'laporan.tanggal_rubah',
+            'laporan.lokasi_kampus',
+            'laporan.lokasi',
+            'laporan.kategori_lokasi',
+            'laporan.tingkat_keparahan',
+            'laporan.skala_keparahan',
+            'laporan.pesan_tanggapan',
         ];
 
         if ($includeGrouping) {
-            $columns[] = 'group_id';
+            $columns[] = 'laporan.group_id';
+            $columns[] = 'laporan.similarity_confidence';
+            $columns[] = 'laporan.similarity_reason';
         }
 
         if ($includeFoto) {
-            $columns[] = 'foto';
+            $columns[] = 'laporan.foto';
         } else {
             $columns[] = DB::raw("CASE WHEN laporan.foto IS NOT NULL AND laporan.foto <> '' THEN 1 ELSE 0 END AS has_foto");
         }
@@ -402,7 +491,9 @@ class LaporanController extends Controller
         try {
             $admin = $request->attributes->get('admin_session')?->admin;
             $includeFoto = $request->has('include_foto') ? $request->boolean('include_foto') : true;
+            $groupedOnly = $request->boolean('grouped', false);
             $hasGroupingSchema = $this->hasGroupingSchema();
+            $hasAssessmentTable = $this->hasAssessmentTable();
 
             $relations = [
                 'statuses' => function ($query) {
@@ -416,14 +507,27 @@ class LaporanController extends Controller
             ];
 
             if ($hasGroupingSchema) {
-                $relations[] = 'group:id,primary_laporan_id,total_laporan_count,unique_reporter_count,is_escalated';
+                $relations[] = 'group:id,primary_laporan_id,total_laporan_count,unique_reporter_count,is_escalated,escalated_at,similarity_confidence,similarity_reason';
+            }
+
+            if ($hasAssessmentTable) {
+                $relations[] = 'priorityAssessment:id,id_laporan,priority_score,priority_level,severity_level,is_group_escalated,group_unique_reporters';
             }
 
             $query = Laporan::query()
                 ->select($this->listLaporanColumns($includeFoto, $hasGroupingSchema))
                 ->with($relations)
                 ->visibleToAdmin($admin)
-                ->orderBy('tanggal_buat', 'desc');
+                ->orderBy('laporan.tanggal_buat', 'desc');
+
+            if ($groupedOnly && $hasGroupingSchema) {
+                $query->leftJoin('laporan_groups as lg', 'lg.id', '=', 'laporan.group_id')
+                    ->where(function ($q): void {
+                        $q->whereNull('laporan.group_id')
+                            ->orWhereNull('lg.id')
+                            ->orWhereColumn('laporan.id_laporan', 'lg.primary_laporan_id');
+                    });
+            }
 
             $total = (clone $query)->count();
             $perPage = $this->resolvePerPage($request);
@@ -436,9 +540,39 @@ class LaporanController extends Controller
                 $rawLaporans = $query->get();
             }
 
-            $laporans = $rawLaporans->map(function ($laporan) use ($includeFoto, $hasGroupingSchema) {
+            $groupMemberIdsMap = $hasGroupingSchema
+                ? $this->loadGroupMemberIdsMap($rawLaporans->pluck('group_id')->filter()->map(fn ($id) => (int) $id)->all())
+                : [];
+
+            $laporans = $rawLaporans->map(function ($laporan) use ($includeFoto, $hasGroupingSchema, $hasAssessmentTable, $groupMemberIdsMap) {
                 $statusTerbaru = $laporan->statuses->first();
                 $group = $hasGroupingSchema ? $laporan->group : null;
+                $assessment = $hasAssessmentTable ? $laporan->priorityAssessment : null;
+
+                $groupId = $hasGroupingSchema && $laporan->group_id ? (int) $laporan->group_id : null;
+                $memberIds = $groupId !== null
+                    ? ($groupMemberIdsMap[$groupId] ?? [(int) $laporan->id_laporan])
+                    : [(int) $laporan->id_laporan];
+                $memberCount = $groupId !== null
+                    ? max(count($memberIds), (int) ($group?->total_laporan_count ?? 1))
+                    : 1;
+                $uniqueReporters = $groupId !== null
+                    ? max(1, (int) ($group?->unique_reporter_count ?? 1))
+                    : 1;
+                $isGroupEscalated = $groupId !== null && (bool) ($group?->is_escalated ?? $assessment?->is_group_escalated ?? false);
+                $fallbackPriority = $this->resolveFallbackPriority($laporan, $isGroupEscalated);
+
+                $priorityScore = $assessment !== null
+                    ? (int) $assessment->priority_score
+                    : $fallbackPriority['priority_score'];
+                $priorityLevel = $assessment?->priority_level ?? $fallbackPriority['priority_level'];
+                $severityLevel = $assessment?->severity_level ?? $fallbackPriority['severity_level'];
+
+                if ($isGroupEscalated) {
+                    $priorityScore = max($priorityScore, (int) config('priority.group_escalation.score', 100));
+                    $priorityLevel = (string) config('priority.group_escalation.priority_level', 'kritis');
+                    $severityLevel = (string) config('priority.group_escalation.severity_level', 'berat');
+                }
 
                 return [
                     'id_laporan'               => $laporan->id_laporan,
@@ -455,6 +589,9 @@ class LaporanController extends Controller
                     'kategori_lokasi'          => $laporan->kategori_lokasi ?? 'Tidak Diketahui',
                     'tingkat_keparahan'        => $laporan->tingkat_keparahan ?? 'Sedang',
                     'skala_keparahan'          => (int) ($laporan->skala_keparahan ?? 2),
+                    'priority_score'           => $priorityScore,
+                    'priority_level'           => $priorityLevel,
+                    'severity_level'           => $severityLevel,
                     'foto'                     => $includeFoto ? $laporan->foto : null,
                     'has_foto'                 => $includeFoto
                         ? ($laporan->foto !== null && $laporan->foto !== '')
@@ -462,11 +599,19 @@ class LaporanController extends Controller
                     'pesan_tanggapan'          => $laporan->pesan_tanggapan ?? '',
                     'status_terkini'           => $statusTerbaru?->status_laporan ?? 'Terkirim',
                     'riwayat_status'           => $laporan->statuses,
-                    'group_id'                 => $hasGroupingSchema && $laporan->group_id ? (int) $laporan->group_id : null,
-                    'group_member_count'       => $group ? (int) $group->total_laporan_count : 1,
-                    'group_unique_reporters'   => $group ? (int) $group->unique_reporter_count : 1,
+                    'group_id'                 => $groupId,
+                    'is_grouped'               => $memberCount > 1,
+                    'similar_count'            => $memberCount,
+                    'group_member_count'       => $memberCount,
+                    'group_unique_reporters'   => $uniqueReporters,
                     'group_primary_laporan_id' => $group?->primary_laporan_id ? (int) $group->primary_laporan_id : null,
-                    'is_group_escalated'       => (bool) ($group?->is_escalated ?? false),
+                    'is_group_escalated'       => $isGroupEscalated,
+                    'group_escalated_at'       => $group?->escalated_at?->toIso8601String(),
+                    'group_member_ids'         => $memberIds,
+                    'similarity_confidence'    => $group?->similarity_confidence !== null
+                        ? (float) $group->similarity_confidence
+                        : ($laporan->similarity_confidence !== null ? (float) $laporan->similarity_confidence : null),
+                    'similarity_reason'        => $group?->similarity_reason ?? $laporan->similarity_reason,
                 ];
             });
 
@@ -490,13 +635,14 @@ class LaporanController extends Controller
 
     /**
      * GET /api/admin/laporan/{id}
-     * Admin: Ambil detail lengkap satu laporan (termasuk kolom foto) sesuai cakupan wilayah & unit admin
+     * Admin: Ambil detail lengkap satu laporan (termasuk kolom foto & anggota grup) sesuai cakupan wilayah & unit admin
      */
     public function adminShow(Request $request, $id): JsonResponse
     {
         try {
             $admin = $request->attributes->get('admin_session')?->admin;
             $hasGroupingSchema = $this->hasGroupingSchema();
+            $hasAssessmentTable = $this->hasAssessmentTable();
 
             $relations = [
                 'statuses' => function ($query) {
@@ -510,7 +656,11 @@ class LaporanController extends Controller
             ];
 
             if ($hasGroupingSchema) {
-                $relations[] = 'group:id,primary_laporan_id,total_laporan_count,unique_reporter_count,is_escalated';
+                $relations[] = 'group:id,primary_laporan_id,total_laporan_count,unique_reporter_count,is_escalated,escalated_at,similarity_confidence,similarity_reason';
+            }
+
+            if ($hasAssessmentTable) {
+                $relations[] = 'priorityAssessment:id,id_laporan,priority_score,priority_level,severity_level,is_group_escalated,group_unique_reporters';
             }
 
             $laporan = Laporan::query()
@@ -527,6 +677,77 @@ class LaporanController extends Controller
 
             $statusTerbaru = $laporan->statuses->first();
             $group = $hasGroupingSchema ? $laporan->group : null;
+            $assessment = $hasAssessmentTable ? $laporan->priorityAssessment : null;
+
+            $groupPayload = null;
+            if ($group) {
+                $members = Laporan::with([
+                    'statuses' => function ($query) {
+                        $query->select(['id_status', 'id_laporan', 'status_laporan', 'tanggal_merubah']);
+                        $query->orderBy('tanggal_merubah', 'desc');
+                        $query->orderBy('id_status', 'desc');
+                    },
+                    'pelapor:nomor_identitas,tipe_user',
+                    'pelapor.mahasiswa:nim,nama',
+                    'pelapor.pegawai:nomor_identitas,nama',
+                ])
+                    ->where('group_id', $group->id)
+                    ->orderBy('tanggal_buat', 'asc')
+                    ->orderBy('id_laporan', 'asc')
+                    ->get();
+
+                $groupPayload = [
+                    'id'                    => (int) $group->id,
+                    'primary_laporan_id'    => $group->primary_laporan_id ? (int) $group->primary_laporan_id : null,
+                    'total_laporan_count'   => max($members->count(), (int) $group->total_laporan_count),
+                    'unique_reporter_count' => max(1, (int) $group->unique_reporter_count),
+                    'is_escalated'          => (bool) $group->is_escalated,
+                    'escalated_at'          => $group->escalated_at?->toIso8601String(),
+                    'similarity_confidence' => $group->similarity_confidence !== null ? (float) $group->similarity_confidence : null,
+                    'similarity_reason'     => $group->similarity_reason,
+                    'members'               => $members->map(function (Laporan $member) use ($group) {
+                        return [
+                            'id_laporan'            => (int) $member->id_laporan,
+                            'is_primary'            => (int) $member->id_laporan === (int) $group->primary_laporan_id,
+                            'nim'                   => $member->nim,
+                            'nama_pelapor'          => $member->nama_pelapor ?? $member->pelapor?->mahasiswa?->nama ?? $member->pelapor?->pegawai?->nama ?? 'Civitas USD',
+                            'tipe_user'             => $member->pelapor?->tipe_user ?? 'Mahasiswa',
+                            'kategori_laporan'      => $member->kategori_laporan,
+                            'deskripsi'             => $member->deskripsi,
+                            'lokasi_kampus'         => $member->lokasi_kampus,
+                            'lokasi'                => $member->lokasi,
+                            'tanggal_buat'          => $member->tanggal_buat,
+                            'tanggal_kejadian'      => $member->tanggal_kejadian,
+                            'foto'                  => $member->foto,
+                            'status_terkini'        => $member->statuses->first()?->status_laporan ?? 'Terkirim',
+                            'pesan_tanggapan'       => $member->pesan_tanggapan ?? '',
+                            'similarity_confidence' => $member->similarity_confidence !== null ? (float) $member->similarity_confidence : null,
+                            'similarity_reason'     => $member->similarity_reason,
+                        ];
+                    })->values()->all(),
+                ];
+            }
+
+            $memberCount = $groupPayload
+                ? (int) $groupPayload['total_laporan_count']
+                : ($group ? (int) $group->total_laporan_count : 1);
+            $uniqueReporters = $groupPayload
+                ? (int) $groupPayload['unique_reporter_count']
+                : ($group ? (int) $group->unique_reporter_count : 1);
+            $isGroupEscalated = (bool) ($group?->is_escalated ?? $assessment?->is_group_escalated ?? false);
+            $fallbackPriority = $this->resolveFallbackPriority($laporan, $isGroupEscalated);
+
+            $priorityScore = $assessment !== null
+                ? (int) $assessment->priority_score
+                : $fallbackPriority['priority_score'];
+            $priorityLevel = $assessment?->priority_level ?? $fallbackPriority['priority_level'];
+            $severityLevel = $assessment?->severity_level ?? $fallbackPriority['severity_level'];
+
+            if ($isGroupEscalated) {
+                $priorityScore = max($priorityScore, (int) config('priority.group_escalation.score', 100));
+                $priorityLevel = (string) config('priority.group_escalation.priority_level', 'kritis');
+                $severityLevel = (string) config('priority.group_escalation.severity_level', 'berat');
+            }
 
             return response()->json([
                 'status'  => 'success',
@@ -546,16 +767,27 @@ class LaporanController extends Controller
                     'kategori_lokasi'          => $laporan->kategori_lokasi ?? 'Tidak Diketahui',
                     'tingkat_keparahan'        => $laporan->tingkat_keparahan ?? 'Sedang',
                     'skala_keparahan'          => (int) ($laporan->skala_keparahan ?? 2),
+                    'priority_score'           => $priorityScore,
+                    'priority_level'           => $priorityLevel,
+                    'severity_level'           => $severityLevel,
                     'foto'                     => $laporan->foto,
                     'has_foto'                 => $laporan->foto !== null && $laporan->foto !== '',
                     'pesan_tanggapan'          => $laporan->pesan_tanggapan ?? '',
                     'status_terkini'           => $statusTerbaru?->status_laporan ?? 'Terkirim',
                     'riwayat_status'           => $laporan->statuses,
                     'group_id'                 => $hasGroupingSchema && $laporan->group_id ? (int) $laporan->group_id : null,
-                    'group_member_count'       => $group ? (int) $group->total_laporan_count : 1,
-                    'group_unique_reporters'   => $group ? (int) $group->unique_reporter_count : 1,
+                    'is_grouped'               => $memberCount > 1,
+                    'similar_count'            => $memberCount,
+                    'group_member_count'       => $memberCount,
+                    'group_unique_reporters'   => $uniqueReporters,
                     'group_primary_laporan_id' => $group?->primary_laporan_id ? (int) $group->primary_laporan_id : null,
-                    'is_group_escalated'       => (bool) ($group?->is_escalated ?? false),
+                    'is_group_escalated'       => $isGroupEscalated,
+                    'group_escalated_at'       => $group?->escalated_at?->toIso8601String(),
+                    'similarity_confidence'    => $group?->similarity_confidence !== null
+                        ? (float) $group->similarity_confidence
+                        : ($laporan->similarity_confidence !== null ? (float) $laporan->similarity_confidence : null),
+                    'similarity_reason'        => $group?->similarity_reason ?? $laporan->similarity_reason,
+                    'group'                    => $groupPayload,
                 ],
             ]);
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {

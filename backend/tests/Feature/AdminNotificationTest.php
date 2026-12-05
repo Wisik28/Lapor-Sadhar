@@ -9,6 +9,7 @@ use App\Models\Laporan;
 use App\Models\Pelapor;
 use App\Models\UserMahasiswa;
 use App\Models\UserSession;
+use Carbon\Carbon;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -249,6 +250,183 @@ class AdminNotificationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('unread_count', 0)
             ->assertJsonCount(0, 'data');
+    }
+
+    public function test_notification_visibility_keeps_all_unread_and_hides_read_before_today_in_local_timezone(): void
+    {
+        $this->app->make(AdminSeeder::class)->run();
+        [$nim, $userToken] = $this->createUserWithToken('235314704', 'Fajar Nugroho');
+        [$bps1, $bps1Token] = $this->createAdminWithToken('kepala_bagian_bps_1');
+
+        // Simulasikan waktu lokal 2026-12-06 01:00 WIB (= 2026-12-05 18:00 UTC)
+        // Awal hari lokal WIB adalah 2026-12-06 00:00 WIB (= 2026-12-05 17:00 UTC)
+        Carbon::setTestNow(Carbon::parse('2026-12-05 18:00:00', 'UTC'));
+
+        try {
+            $created = $this->withToken($userToken)
+                ->postJson('/api/laporan', [
+                    'nim'              => $nim,
+                    'kategori_laporan' => 'Fasilitas',
+                    'deskripsi'        => 'Lampu ruang kuliah padam',
+                    'tanggal_kejadian' => '2026-12-05',
+                    'lokasi_kampus'    => 'Kampus 1',
+                    'lokasi'           => 'Kampus I, Ruang K.301',
+                ])
+                ->assertCreated();
+
+            $laporanId = (int) $created->json('data.id_laporan');
+
+            // Hapus notifikasi auto-create untuk admin BPS 1 agar kita bisa menyusun skenario tanggal secara presisi
+            AdminNotification::where('admin_id', $bps1->admin_id)->delete();
+
+            // 1. Belum dibaca dari 2 hari lalu -> HARUS tetap tampil
+            $oldUnread = AdminNotification::create([
+                'admin_id'         => $bps1->admin_id,
+                'id_laporan'       => $laporanId,
+                'jenis_aktivitas'  => AdminNotification::TYPE_NEW_REPORT,
+                'judul'            => 'Old Unread',
+                'pesan'            => 'Notifikasi lama belum dibaca',
+                'nama_pelapor'     => 'Fajar Nugroho',
+                'nim_pelapor'      => $nim,
+                'kategori_laporan' => 'Fasilitas',
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang K.301',
+                'is_read'          => false,
+                'read_at'          => null,
+            ]);
+            AdminNotification::where('id', $oldUnread->id)->update([
+                'created_at' => Carbon::parse('2026-12-03 10:00:00', 'UTC'),
+                'updated_at' => Carbon::parse('2026-12-03 10:00:00', 'UTC'),
+            ]);
+
+            // 2. Sudah dibaca kemarin malam WIB (2026-12-05 23:30 WIB = 2026-12-05 16:30 UTC) -> HARUS tersembunyi
+            $yesterdayRead = AdminNotification::create([
+                'admin_id'         => $bps1->admin_id,
+                'id_laporan'       => $laporanId,
+                'jenis_aktivitas'  => AdminNotification::TYPE_NEW_REPORT,
+                'judul'            => 'Yesterday Read',
+                'pesan'            => 'Notifikasi kemarin sudah dibaca',
+                'nama_pelapor'     => 'Fajar Nugroho',
+                'nim_pelapor'      => $nim,
+                'kategori_laporan' => 'Fasilitas',
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang K.301',
+                'is_read'          => true,
+                'read_at'          => Carbon::parse('2026-12-05 16:40:00', 'UTC'),
+            ]);
+            AdminNotification::where('id', $yesterdayRead->id)->update([
+                'created_at' => Carbon::parse('2026-12-05 16:30:00', 'UTC'),
+                'updated_at' => Carbon::parse('2026-12-05 16:40:00', 'UTC'),
+            ]);
+
+            // 3. Sudah dibaca hari ini WIB (2026-12-06 00:30 WIB = 2026-12-05 17:30 UTC) -> HARUS tetap tampil
+            $todayRead = AdminNotification::create([
+                'admin_id'         => $bps1->admin_id,
+                'id_laporan'       => $laporanId,
+                'jenis_aktivitas'  => AdminNotification::TYPE_NEW_REPORT,
+                'judul'            => 'Today Read',
+                'pesan'            => 'Notifikasi hari ini sudah dibaca',
+                'nama_pelapor'     => 'Fajar Nugroho',
+                'nim_pelapor'      => $nim,
+                'kategori_laporan' => 'Fasilitas',
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang K.301',
+                'is_read'          => true,
+                'read_at'          => Carbon::parse('2026-12-05 17:35:00', 'UTC'),
+            ]);
+            AdminNotification::where('id', $todayRead->id)->update([
+                'created_at' => Carbon::parse('2026-12-05 17:30:00', 'UTC'),
+                'updated_at' => Carbon::parse('2026-12-05 17:35:00', 'UTC'),
+            ]);
+
+            // 4. Belum dibaca hari ini WIB -> HARUS tampil
+            $todayUnread = AdminNotification::create([
+                'admin_id'         => $bps1->admin_id,
+                'id_laporan'       => $laporanId,
+                'jenis_aktivitas'  => AdminNotification::TYPE_REVISED_REPORT,
+                'judul'            => 'Today Unread',
+                'pesan'            => 'Notifikasi hari ini belum dibaca',
+                'nama_pelapor'     => 'Fajar Nugroho',
+                'nim_pelapor'      => $nim,
+                'kategori_laporan' => 'Fasilitas',
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang K.301',
+                'is_read'          => false,
+                'read_at'          => null,
+            ]);
+            AdminNotification::where('id', $todayUnread->id)->update([
+                'created_at' => Carbon::parse('2026-12-05 17:45:00', 'UTC'),
+                'updated_at' => Carbon::parse('2026-12-05 17:45:00', 'UTC'),
+            ]);
+
+            // Verifikasi daftar awal: 3 item tampil (oldUnread + todayRead + todayUnread), unread_count = 2
+            $initialRes = $this->withToken($bps1Token)
+                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 2)
+                ->assertJsonPath('visible_count', 3);
+
+            $returnedIds = array_column($initialRes->json('data'), 'id');
+            $this->assertEqualsCanonicalizing(
+                [$oldUnread->id, $todayRead->id, $todayUnread->id],
+                $returnedIds
+            );
+            $this->assertNotContains($yesterdayRead->id, $returnedIds);
+
+            // Tandai dibaca notifikasi lama (oldUnread) -> langsung hilang dari daftar
+            $this->withToken($bps1Token)
+                ->patchJson("/api/admin/notifications/{$oldUnread->id}/read")
+                ->assertOk()
+                ->assertJsonPath('unread_count', 1);
+
+            $afterOldRead = $this->withToken($bps1Token)
+                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 1)
+                ->assertJsonPath('visible_count', 2);
+
+            $this->assertEqualsCanonicalizing(
+                [$todayRead->id, $todayUnread->id],
+                array_column($afterOldRead->json('data'), 'id')
+            );
+
+            // Tandai semua dibaca -> notifikasi hari ini tetap tampil (2), unread_count = 0
+            $this->withToken($bps1Token)
+                ->patchJson('/api/admin/notifications/read-all')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 0);
+
+            $afterAllRead = $this->withToken($bps1Token)
+                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 0)
+                ->assertJsonPath('visible_count', 2);
+
+            $etagToday = (string) $afterAllRead->headers->get('ETag');
+            $this->assertEqualsCanonicalizing(
+                [$todayRead->id, $todayUnread->id],
+                array_column($afterAllRead->json('data'), 'id')
+            );
+
+            // Saat berganti hari berikutnya (2026-12-07 00:05 WIB = 2026-12-06 17:05 UTC),
+            // ETag otomatis berubah dan seluruh notifikasi sudah dibaca hari sebelumnya disembunyikan
+            Carbon::setTestNow(Carbon::parse('2026-12-06 17:05:00', 'UTC'));
+            AdminSession::where('admin_id', $bps1->admin_id)->update([
+                'expires_at' => now()->addHours(8),
+            ]);
+
+            $nextDayRes = $this->withToken($bps1Token)
+                ->withHeader('If-None-Match', $etagToday)
+                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->assertOk()
+                ->assertJsonPath('unread_count', 0)
+                ->assertJsonPath('visible_count', 0)
+                ->assertJsonCount(0, 'data');
+
+            $this->assertNotSame($etagToday, $nextDayRes->headers->get('ETag'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }
 

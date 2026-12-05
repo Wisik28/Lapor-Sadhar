@@ -6,6 +6,7 @@ use App\Models\Laporan;
 use App\Services\Priority\PriorityScoringService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class BackfillPriorityAssessments extends Command
 {
@@ -26,21 +27,27 @@ class BackfillPriorityAssessments extends Command
         $chunkSize = max(1, min(500, (int) $this->option('chunk')));
         $force = (bool) $this->option('force');
 
-        $query = Laporan::query()
-            ->select([
-                'laporan.id_laporan',
-                'laporan.nim',
-                'laporan.kategori_laporan',
-                'laporan.deskripsi',
-                'laporan.tanggal_buat',
-                'laporan.tanggal_kejadian',
-                'laporan.lokasi_kampus',
-                'laporan.lokasi',
-                'laporan.kategori_lokasi',
-                'laporan.tingkat_keparahan',
-                'laporan.skala_keparahan',
-                DB::raw("CASE WHEN laporan.foto IS NOT NULL AND laporan.foto <> '' THEN 1 ELSE 0 END AS has_foto"),
-            ]);
+        $columns = [
+            'laporan.id_laporan',
+            'laporan.nim',
+            'laporan.kategori_laporan',
+            'laporan.deskripsi',
+            'laporan.tanggal_buat',
+            'laporan.tanggal_kejadian',
+            'laporan.lokasi_kampus',
+            'laporan.lokasi',
+            'laporan.kategori_lokasi',
+            'laporan.tingkat_keparahan',
+            'laporan.skala_keparahan',
+        ];
+
+        if (Schema::hasColumn('laporan', 'group_id')) {
+            $columns[] = 'laporan.group_id';
+        }
+
+        $columns[] = DB::raw("CASE WHEN laporan.foto IS NOT NULL AND laporan.foto <> '' THEN 1 ELSE 0 END AS has_foto");
+
+        $query = Laporan::query()->select($columns);
 
         if (! $force) {
             $query->whereNotExists(function ($subQuery) {

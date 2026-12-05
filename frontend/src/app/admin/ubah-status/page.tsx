@@ -671,10 +671,49 @@ function UbahStatusLaporanContent() {
     ).sort((a, b) => b - a);
   }, [laporan]);
 
+  const laporanTerwakilkan = useMemo(() => {
+    const seenGroups = new Set<number>();
+    const groupedBuckets = new Map<number, Laporan[]>();
+
+    for (const item of laporan) {
+      if (item.group_id && item.group_id > 0) {
+        const list = groupedBuckets.get(item.group_id) ?? [];
+        list.push(item);
+        groupedBuckets.set(item.group_id, list);
+      }
+    }
+
+    const result: Laporan[] = [];
+    for (const item of laporan) {
+      if (!item.group_id || item.group_id <= 0) {
+        result.push(item);
+        continue;
+      }
+
+      if (seenGroups.has(item.group_id)) {
+        continue;
+      }
+
+      const members = groupedBuckets.get(item.group_id) ?? [item];
+      const primary =
+        members.find(
+          (m) =>
+            m.group_primary_laporan_id != null &&
+            m.id_laporan === m.group_primary_laporan_id
+        ) ??
+        [...members].sort((a, b) => a.id_laporan - b.id_laporan)[0];
+
+      seenGroups.add(item.group_id);
+      result.push(primary);
+    }
+
+    return result;
+  }, [laporan]);
+
   const laporanTersaring = useMemo(() => {
     const keyword = pencarian.trim().toLowerCase();
 
-    return laporan.filter((item) => {
+    return laporanTerwakilkan.filter((item) => {
       const status = normalizeStatus(
         item.status_terkini ?? item.status_laporan
       );
@@ -723,7 +762,7 @@ function UbahStatusLaporanContent() {
       );
     });
   }, [
-    laporan,
+    laporanTerwakilkan,
     pencarian,
     filterStatus,
     filterBaca,
@@ -1287,7 +1326,12 @@ function UbahStatusLaporanContent() {
                               {(item.group_member_count ?? 1) > 1 && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-[#7A0C0C] border border-red-200">
                                   <Layers className="w-3 h-3 shrink-0" />
-                                  {item.group_member_count} Serupa
+                                  {item.group_member_count} Laporan Serupa
+                                </span>
+                              )}
+                              {item.is_group_escalated && (
+                                <span className="inline-flex items-center rounded-md bg-[#7A0C0C] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                  Eskalasi ({item.group_unique_reporters ?? 3} Pelapor)
                                 </span>
                               )}
                             </div>
