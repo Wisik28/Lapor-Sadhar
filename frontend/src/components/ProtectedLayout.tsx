@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { getAdminHomeRoute } from '@/lib/admin-positions';
+import { resolveAuthScope } from '@/lib/auth';
 
 type ProtectedLayoutProps = {
   children: React.ReactNode;
@@ -19,15 +20,16 @@ export function ProtectedLayout({
   const router = useRouter();
   const pathname = usePathname();
   const normalizedPath = pathname?.replace(/\/+$/, '') || '/';
-  const { user, isLoading, isAuthenticated } = useAuth();
-  const loginPath = normalizedPath.startsWith('/admin') ? '/admin/login' : '/login';
+  const expectedScope = resolveAuthScope(normalizedPath);
+  const { user, scope, isLoading, isAuthenticated } = useAuth();
+  const loginPath = expectedScope === 'admin' ? '/admin/login' : '/login';
 
   const isPublicRoute =
     publicRoutes.includes(normalizedPath) ||
     ['/login', '/register', '/forgot-password', '/admin/login', '/admin/forgot-password'].includes(normalizedPath);
 
   useEffect(() => {
-    if (isLoading || isPublicRoute) {
+    if (isLoading || scope !== expectedScope || isPublicRoute) {
       return;
     }
 
@@ -39,13 +41,13 @@ export function ProtectedLayout({
     if (allowedRoles && !allowedRoles.includes(user.role)) {
       router.replace(user.role === 'Admin' ? getAdminHomeRoute(user) : '/buat-laporan');
     }
-  }, [allowedRoles, isAuthenticated, isLoading, isPublicRoute, loginPath, router, user]);
+  }, [allowedRoles, expectedScope, isAuthenticated, isLoading, isPublicRoute, loginPath, router, scope, user]);
 
   if (isPublicRoute) {
     return <>{children}</>;
   }
 
-  if (isLoading) {
+  if (isLoading || scope !== expectedScope) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#F3F4F6] text-sm text-slate-600">
         <div className="flex flex-col items-center gap-3">

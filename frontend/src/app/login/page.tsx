@@ -72,20 +72,7 @@ export default function LoginPage() {
       });
 
       if (res.status === "success" && res.user && res.token) {
-        if (rememberMe) {
-          localStorage.setItem(
-            REMEMBER_LOGIN_KEY,
-            JSON.stringify({
-              identifier: identifier.trim(),
-              password,
-              remember: true,
-            })
-          );
-        } else {
-          localStorage.removeItem(REMEMBER_LOGIN_KEY);
-        }
-
-        refresh();
+        refresh("user");
         setSuccessMessage(res.message || "Login berhasil! Sedang mengalihkan...");
 
         const targetRoute =

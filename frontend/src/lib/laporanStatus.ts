@@ -31,3 +31,20 @@ export function normalizeLaporanStatus(value?: string | null): StatusLaporanTerk
 
   return "Terkirim";
 }
+
+/**
+ * Mengembalikan true jika laporan sudah selesai ditangani (Selesai) atau ditolak (Ditolak)
+ * sehingga masuk ke arsip Riwayat Laporan.
+ */
+export function isArchivedLaporanStatus(value?: string | null): boolean {
+  const normalized = normalizeLaporanStatus(value);
+  return normalized === "Selesai" || normalized === "Ditolak";
+}
+
+/**
+ * Mengembalikan true jika laporan masih aktif (Terkirim, Sedang Diverifikasi,
+ * Terverifikasi/Diverifikasi, atau Diproses) sehingga ditampilkan di Dashboard.
+ */
+export function isActiveLaporanStatus(value?: string | null): boolean {
+  return !isArchivedLaporanStatus(value);
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import {
@@ -21,6 +21,8 @@ import {
   getFotoUrl as getBaseFotoUrl,
   getThumbnailFotoUrl,
 } from "@/lib/laporanPhoto";
+import { isArchivedLaporanStatus } from "@/lib/laporanStatus";
+import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
   Search,
@@ -33,11 +35,11 @@ import {
   Loader2,
   Paperclip,
   X,
+  XCircle,
   MapPin,
   AlertCircle,
   ShieldCheck,
   Lock,
-  UserCheck,
   ZoomIn,
   Trash2,
 } from "lucide-react";
@@ -72,6 +74,7 @@ interface LaporanItem {
   lokasi_kampus?: string | null;
   lokasi: string;
   foto?: string | string[] | null;
+  has_foto?: boolean;
   pesan_tanggapan?: string | null;
   status_terkini: string;
   status_laporan?: string;
@@ -86,6 +89,8 @@ const STATUS_LIST: StatusValue[] = [
   "Selesai",
   "Ditolak",
 ];
+
+const ARCHIVED_STATUS_LIST: StatusValue[] = ["Selesai", "Ditolak"];
 
 const STATUS_LABEL: Record<StatusValue, string> = {
   Terkirim: "Terkirim",
@@ -211,29 +216,21 @@ function resolveFotoUrl(rawFoto: string): string {
 
 export default function AdminRiwayatLaporanPage() {
   const router = useRouter();
-  const [isRestrictedRole] = useState(() => isReadOnlyAdmin(getCurrentAuthUser()));
-  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
-  const [adminUser, setAdminUser] = useState({
-    nama: "Admin Lapor Sadhar",
-    role: "Administrator",
-  });
+  const [authUser] = useState<AuthUser | null>(() => getCurrentAuthUser("admin"));
+  const isRestrictedRole = useMemo(() => isReadOnlyAdmin(authUser), [authUser]);
+  const adminUser = useMemo(
+    () => ({
+      nama: authUser?.nama || authUser?.username || "Admin Lapor Sadhar",
+      role: authUser?.jabatan_label || authUser?.jabatan || "Administrator",
+    }),
+    [authUser]
+  );
 
   useEffect(() => {
     if (isRestrictedRole) {
       router.replace("/admin/prioritas");
     }
   }, [isRestrictedRole, router]);
-
-  useEffect(() => {
-    const currentUser = getCurrentAuthUser();
-    if (currentUser) {
-      setAuthUser(currentUser);
-      setAdminUser({
-        nama: currentUser.nama || currentUser.username || "Admin",
-        role: currentUser.jabatan_label || currentUser.jabatan || "Administrator",
-      });
-    }
-  }, []);
 
   const [laporanList, setLaporanList] = useState<LaporanItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -252,6 +249,10 @@ export default function AdminRiwayatLaporanPage() {
   const [deleteTarget, setDeleteTarget] =
     useState<DeleteRejectedReportTarget | null>(null);
   const [pageSuccess, setPageSuccess] = useState("");
+  const photoCacheRef = useRef<
+    Record<number, { foto: string | string[] | null; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
 
   const selectedFotoList = useMemo(() => {
     if (!selectedDetail) return [];
@@ -260,16 +261,79 @@ export default function AdminRiwayatLaporanPage() {
       .filter((url) => url.length > 0);
   }, [selectedDetail]);
 
+  const ensureDetailFotoLoaded = useCallback(async (item: LaporanItem) => {
+    if (item.foto != null || !item.has_foto) {
+      return;
+    }
+
+    const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+    const cached = photoCacheRef.current[item.id_laporan];
+    if (cached && cached.updatedKey === updatedKey) {
+      setLaporanList((prev) =>
+        prev.map((row) =>
+          row.id_laporan === item.id_laporan
+            ? { ...row, foto: cached.foto }
+            : row
+        )
+      );
+      setSelectedDetail((prev) =>
+        prev && prev.id_laporan === item.id_laporan
+          ? { ...prev, foto: cached.foto }
+          : prev
+      );
+      return;
+    }
+
+    setLoadingFotoId(item.id_laporan);
+    try {
+      const detail = await adminLaporanApi.getById(item.id_laporan);
+      if (detail) {
+        const loadedFoto = detail.foto ?? null;
+        photoCacheRef.current[item.id_laporan] = {
+          foto: loadedFoto,
+          updatedKey,
+        };
+        setLaporanList((prev) =>
+          prev.map((row) =>
+            row.id_laporan === item.id_laporan
+              ? { ...row, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+              : row
+          )
+        );
+        setSelectedDetail((prev) =>
+          prev && prev.id_laporan === item.id_laporan
+            ? { ...prev, foto: loadedFoto, has_foto: loadedFoto !== null && loadedFoto !== "" }
+            : prev
+        );
+      }
+    } catch {
+      // Tetap tampilkan detail laporan tanpa memblokir modal jika foto gagal diambil
+    } finally {
+      setLoadingFotoId((current) =>
+        current === item.id_laporan ? null : current
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedDetail || selectedDetail.foto != null || !selectedDetail.has_foto) {
+      return;
+    }
+    void ensureDetailFotoLoaded(selectedDetail);
+  }, [selectedDetail, ensureDetailFotoLoaded]);
+
   const checkCanEditStatus = useCallback(
     (laporan: LaporanItem): boolean => canAdminManageLaporan(authUser, laporan),
     [authUser]
   );
 
-  const fetchAllLaporanAdmin = useCallback(async () => {
-    setLoading(true);
-    setFetchError("");
+  const fetchAllLaporanAdmin = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setFetchError("");
+    }
     try {
-      const res = await adminLaporanApi.getAll();
+      const res = await adminLaporanApi.getAll({ include_foto: false });
       const data = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -279,63 +343,119 @@ export default function AdminRiwayatLaporanPage() {
             : [];
 
       const normalizedData: LaporanItem[] = (data as LaporanItem[])
-        .map((item) => ({
-          ...item,
-          status_terkini: normalizeStatus(
-            item.status_terkini ?? item.status_laporan
-          ),
-          riwayat_status: Array.isArray(item.riwayat_status)
-            ? item.riwayat_status
-            : [],
-        }))
+        .map((item) => {
+          const updatedKey = String(
+            item.tanggal_rubah ?? item.tanggal_buat ?? ""
+          );
+          let resolvedFoto = item.foto;
+          if (resolvedFoto != null) {
+            photoCacheRef.current[item.id_laporan] = {
+              foto: resolvedFoto,
+              updatedKey,
+            };
+          } else {
+            const cached = photoCacheRef.current[item.id_laporan];
+            if (cached && cached.updatedKey === updatedKey) {
+              resolvedFoto = cached.foto;
+            } else if (cached && cached.updatedKey !== updatedKey) {
+              delete photoCacheRef.current[item.id_laporan];
+            }
+          }
+
+          return {
+            ...item,
+            foto: resolvedFoto,
+            status_terkini: normalizeStatus(
+              item.status_terkini ?? item.status_laporan
+            ),
+            riwayat_status: Array.isArray(item.riwayat_status)
+              ? item.riwayat_status
+              : [],
+          };
+        })
         .sort((a, b) => b.id_laporan - a.id_laporan);
 
       setLaporanList(normalizedData);
+      setFetchError("");
 
       setSelectedDetail((prev) => {
         if (!prev) return null;
-        return (
-          normalizedData.find((item) => item.id_laporan === prev.id_laporan) ??
-          null
+        const found = normalizedData.find(
+          (item) => item.id_laporan === prev.id_laporan
         );
+        if (!found || !isArchivedLaporanStatus(found.status_terkini ?? found.status_laporan)) {
+          return null;
+        }
+        return found;
       });
     } catch (error) {
-      setFetchError(
-        formatUserFriendlyError(
-          error,
-          "load",
-          "Gagal memuat data laporan. Silakan coba lagi."
-        )
-      );
+      if (!silent) {
+        setFetchError(
+          formatUserFriendlyError(
+            error,
+            "load",
+            "Gagal memuat data laporan. Silakan coba lagi."
+          )
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     if (isRestrictedRole) return;
-    fetchAllLaporanAdmin();
+
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        void fetchAllLaporanAdmin();
+      }
+    });
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "visible") {
+        void fetchAllLaporanAdmin(true);
+      }
+    };
+
+    const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
+      if (reason === "read_updated") return;
+      void fetchAllLaporanAdmin(true);
+    });
+
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+
+    return () => {
+      active = false;
+      unsubscribeSync();
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+    };
   }, [fetchAllLaporanAdmin, isRestrictedRole]);
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, filterKampus, filterStatus, filterKategori, filterBulan]);
+  // Pemisahan dinamis: Riwayat Laporan hanya menampilkan arsip laporan Selesai & Ditolak
+  const archivedLaporanList = useMemo(
+    () =>
+      laporanList.filter((item) =>
+        isArchivedLaporanStatus(item.status_terkini ?? item.status_laporan)
+      ),
+    [laporanList]
+  );
 
-  const totalLaporan = laporanList.length;
-  const masukCount = laporanList.filter(
-    (l) => normalizeStatus(l.status_terkini) === "Terkirim"
-  ).length;
-  const diprosesCount = laporanList.filter((l) =>
-    ["Sedang Diverifikasi", "Terverifikasi", "Proses"].includes(
-      normalizeStatus(l.status_terkini)
-    )
-  ).length;
-  const selesaiCount = laporanList.filter(
+  const totalRiwayat = archivedLaporanList.length;
+  const selesaiCount = archivedLaporanList.filter(
     (l) => normalizeStatus(l.status_terkini) === "Selesai"
+  ).length;
+  const ditolakCount = archivedLaporanList.filter(
+    (l) => normalizeStatus(l.status_terkini) === "Ditolak"
   ).length;
 
   const filteredList = useMemo(() => {
-    return laporanList.filter((item) => {
+    return archivedLaporanList.filter((item) => {
       const searchLow = searchTerm.toLowerCase();
       const matchesSearch =
         searchTerm === "" ||
@@ -400,7 +520,7 @@ export default function AdminRiwayatLaporanPage() {
       );
     });
   }, [
-    laporanList,
+    archivedLaporanList,
     searchTerm,
     filterStatus,
     filterKategori,
@@ -409,9 +529,10 @@ export default function AdminRiwayatLaporanPage() {
   ]);
 
   const totalPages = Math.ceil(filteredList.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedData = filteredList.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (safeCurrentPage - 1) * itemsPerPage,
+    safeCurrentPage * itemsPerPage
   );
 
   const renderStatusBadge = (rawStatus?: string) => {
@@ -420,9 +541,8 @@ export default function AdminRiwayatLaporanPage() {
 
     return (
       <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${style.badge}`}
+        className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border whitespace-nowrap ${style.badge}`}
       >
-        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${style.dot}`} />
         {STATUS_LABEL[status]}
       </span>
     );
@@ -473,12 +593,12 @@ export default function AdminRiwayatLaporanPage() {
                   <span>Riwayat Pelaporan Admin: {adminUser.role}</span>
                 </h2>
                 <p className="text-xs text-red-100 mt-0.5 leading-relaxed">
-                  Pantau riwayat penanganan laporan di lingkungan USD. Tindak lanjut status disesuaikan dengan hak akses unit & wilayah kerja Anda.
+                  Arsip laporan yang telah selesai ditangani (Selesai) atau ditolak (Ditolak) sesuai hak akses unit & wilayah kerja Anda.
                 </p>
               </div>
             </div>
             <button
-              onClick={fetchAllLaporanAdmin}
+              onClick={() => void fetchAllLaporanAdmin()}
               disabled={loading}
               className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
             >
@@ -514,56 +634,22 @@ export default function AdminRiwayatLaporanPage() {
             </div>
           )}
 
-          {/* Stat Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {/* Stat Cards Arsip Riwayat Laporan (Selesai & Ditolak) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
               <div>
                 <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  TOTAL KESELURUHAN
+                  TOTAL RIWAYAT
                 </p>
                 <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
-                  {totalLaporan}
+                  {totalRiwayat}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-1">
-                  Laporan terdaftar
+                  Laporan selesai & ditolak
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-red-50 text-[#7A0C0C] flex items-center justify-center border border-red-100 shrink-0">
                 <FileText className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  LAPORAN MASUK
-                </p>
-                <h3 className="text-2xl font-extrabold text-blue-600 mt-1">
-                  {masukCount}
-                </h3>
-                <p className="text-[11px] text-blue-600/80 mt-1">
-                  Status: Terkirim
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
-                <AlertCircle className="w-5 h-5" />
-              </div>
-            </div>
-
-            <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-              <div>
-                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  SEDANG DITANGANI
-                </p>
-                <h3 className="text-2xl font-extrabold text-amber-600 mt-1">
-                  {diprosesCount}
-                </h3>
-                <p className="text-[11px] text-amber-600/80 mt-1">
-                  Verifikasi & Teknisi
-                </p>
-              </div>
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 shrink-0">
-                <Clock className="w-5 h-5" />
               </div>
             </div>
 
@@ -583,6 +669,23 @@ export default function AdminRiwayatLaporanPage() {
                 <CheckCircle2 className="w-5 h-5" />
               </div>
             </div>
+
+            <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                  LAPORAN DITOLAK
+                </p>
+                <h3 className="text-2xl font-extrabold text-red-600 mt-1">
+                  {ditolakCount}
+                </h3>
+                <p className="text-[11px] text-red-600/80 mt-1">
+                  Tidak dilanjutkan
+                </p>
+              </div>
+              <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center border border-red-100 shrink-0">
+                <XCircle className="w-5 h-5" />
+              </div>
+            </div>
           </div>
 
           {/* Panel Pencarian & Filter */}
@@ -592,13 +695,19 @@ export default function AdminRiwayatLaporanPage() {
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
                 placeholder="Cari NIM/NIP, deskripsi, lokasi, atau ID Laporan..."
                 className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm outline-none focus:border-[#7A0C0C] transition-colors"
               />
               {searchTerm && (
                 <button
-                  onClick={() => setSearchTerm("")}
+                  onClick={() => {
+                    setSearchTerm("");
+                    setCurrentPage(1);
+                  }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                 >
                   <X className="w-4 h-4" />
@@ -609,7 +718,10 @@ export default function AdminRiwayatLaporanPage() {
             <div className="flex items-center gap-2 flex-wrap">
               <select
                 value={filterKampus}
-                onChange={(e) => setFilterKampus(e.target.value)}
+                onChange={(e) => {
+                  setFilterKampus(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
               >
                 <option value="Semua Kampus">Kampus: Semua Kampus</option>
@@ -621,7 +733,10 @@ export default function AdminRiwayatLaporanPage() {
 
               <select
                 value={filterBulan}
-                onChange={(e) => setFilterBulan(e.target.value)}
+                onChange={(e) => {
+                  setFilterBulan(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
               >
                 <option value="Semua">Bulan: Semua Bulan</option>
@@ -634,11 +749,14 @@ export default function AdminRiwayatLaporanPage() {
 
               <select
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                onChange={(e) => {
+                  setFilterStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
               >
                 <option value="Semua">Status: Semua</option>
-                {STATUS_LIST.map((st) => (
+                {ARCHIVED_STATUS_LIST.map((st) => (
                   <option key={st} value={st}>
                     {STATUS_LABEL[st]}
                   </option>
@@ -647,7 +765,10 @@ export default function AdminRiwayatLaporanPage() {
 
               <select
                 value={filterKategori}
-                onChange={(e) => setFilterKategori(e.target.value)}
+                onChange={(e) => {
+                  setFilterKategori(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
               >
                 <option value="Semua">Unit: Semua Unit</option>
@@ -669,10 +790,7 @@ export default function AdminRiwayatLaporanPage() {
                       Unit/Kategori
                     </th>
                     <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                      Status saat ini
-                    </th>
-                    <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                      Akses Kelola
+                      Status
                     </th>
                     <th className="px-4 py-3.5 text-right whitespace-nowrap">
                       Aksi Admin
@@ -682,21 +800,21 @@ export default function AdminRiwayatLaporanPage() {
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
+                      <td colSpan={5} className="py-12 text-center text-slate-400">
                         <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#7A0C0C]" />
                         Memuat data riwayat laporan seluruh kampus...
                       </td>
                     </tr>
                   ) : paginatedData.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-12 text-center text-slate-400">
-                        Tidak ditemukan data laporan yang sesuai filter.
+                      <td colSpan={5} className="py-12 text-center text-slate-400">
+                        {archivedLaporanList.length === 0
+                          ? "Belum ada riwayat laporan yang berstatus Selesai atau Ditolak."
+                          : "Tidak ditemukan riwayat laporan yang sesuai filter."}
                       </td>
                     </tr>
                   ) : (
-                    paginatedData.map((lap) => {
-                      const canEdit = checkCanEditStatus(lap);
-                      return (
+                    paginatedData.map((lap) => (
                         <tr
                           key={lap.id_laporan}
                           className="hover:bg-slate-50/80 transition-colors"
@@ -735,45 +853,30 @@ export default function AdminRiwayatLaporanPage() {
                               lap.status_terkini ?? lap.status_laporan
                             )}
                           </td>
-                          <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                            {canEdit ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                <UserCheck className="w-3 h-3 shrink-0" /> Bisa Diubah
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                                <Lock className="w-3 h-3 shrink-0" /> Lihat Saja
-                              </span>
-                            )}
-                          </td>
                           <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-2">
                               <button
-                                onClick={() => setSelectedDetail(lap)}
+                                onClick={() => {
+                                  setSelectedDetail(lap);
+                                  setStatusBaru(
+                                    normalizeStatus(
+                                      lap.status_terkini ?? lap.status_laporan
+                                    )
+                                  );
+                                  setPesanTanggapan(lap.pesan_tanggapan || "");
+                                  setModalError("");
+                                  setModalSuccess("");
+                                  void ensureDetailFotoLoaded(lap);
+                                }}
                                 className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <span>Detail</span>
                                 <ChevronRight className="w-3.5 h-3.5" />
                               </button>
-                              {canEdit &&
-                                normalizeStatus(
-                                  lap.status_terkini ?? lap.status_laporan
-                                ) === "Ditolak" && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenDeleteModal(lap)}
-                                    title="Hapus laporan yang sudah ditolak"
-                                    className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Hapus</span>
-                                  </button>
-                                )}
                             </div>
                           </td>
                         </tr>
-                      );
-                    })
+                    ))
                   )}
                 </tbody>
               </table>
@@ -784,16 +887,18 @@ export default function AdminRiwayatLaporanPage() {
               <p>
                 Menampilkan{" "}
                 {paginatedData.length > 0
-                  ? (currentPage - 1) * itemsPerPage + 1
+                  ? (safeCurrentPage - 1) * itemsPerPage + 1
                   : 0}{" "}
-                - {Math.min(currentPage * itemsPerPage, filteredList.length)} dari{" "}
-                {filteredList.length} total laporan admin
+                - {Math.min(safeCurrentPage * itemsPerPage, filteredList.length)} dari{" "}
+                {filteredList.length} riwayat laporan
               </p>
 
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                  disabled={currentPage === 1}
+                  onClick={() =>
+                    setCurrentPage((p) => Math.max(Math.min(p, totalPages) - 1, 1))
+                  }
+                  disabled={safeCurrentPage === 1}
                   className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   Sebelumnya
@@ -803,7 +908,7 @@ export default function AdminRiwayatLaporanPage() {
                     key={p}
                     onClick={() => setCurrentPage(p)}
                     className={`w-7 h-7 rounded-lg font-bold transition-colors cursor-pointer ${
-                      currentPage === p
+                      safeCurrentPage === p
                         ? "bg-[#7A0C0C] text-white"
                         : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
                     }`}
@@ -813,9 +918,11 @@ export default function AdminRiwayatLaporanPage() {
                 ))}
                 <button
                   onClick={() =>
-                    setCurrentPage((p) => Math.min(p + 1, totalPages))
+                    setCurrentPage((p) =>
+                      Math.min(Math.min(p, totalPages) + 1, totalPages)
+                    )
                   }
-                  disabled={currentPage === totalPages}
+                  disabled={safeCurrentPage === totalPages}
                   className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   Berikutnya
@@ -950,7 +1057,13 @@ export default function AdminRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                {selectedFotoList.length > 0 ? (
+                {loadingFotoId === selectedDetail.id_laporan &&
+                selectedFotoList.length === 0 ? (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-xs flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                    <span>Memuat foto bukti pendukung...</span>
+                  </div>
+                ) : selectedFotoList.length > 0 ? (
                   <div
                     className={`grid gap-3 ${
                       selectedFotoList.length > 1

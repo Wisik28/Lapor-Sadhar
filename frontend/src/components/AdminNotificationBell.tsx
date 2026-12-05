@@ -20,11 +20,12 @@ import {
   adminNotificationApi,
   type AdminNotificationItem,
 } from "@/lib/api";
+import { getAuthToken } from "@/lib/auth";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { formatUserFriendlyError, isAbortError } from "@/lib/networkError";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 
-const POLL_INTERVAL_MS = 4000;
+const POLL_INTERVAL_MS = 20000;
 const TIME_TICK_INTERVAL_MS = 30000;
 const TOAST_DURATION_MS = 6000;
 
@@ -129,7 +130,7 @@ export default function AdminNotificationBell({
 
   const fetchNotifications = useCallback(
     async (options?: { force?: boolean; silent?: boolean }) => {
-      if (typeof window === "undefined" || !localStorage.getItem("admin_token")) {
+      if (typeof window === "undefined" || !getAuthToken(true)) {
         setLoading(false);
         return;
       }
@@ -203,55 +204,96 @@ export default function AdminNotificationBell({
     [showLiveToast]
   );
 
-  // Polling real-time ringan berbasis ETag (304 Not Modified) + event fokus, online, & lintas-tab
+  // Polling real-time ringan berbasis ETag (304 Not Modified) yang berhenti saat tab tidak aktif
   useEffect(() => {
     let active = true;
+    let pollInterval: number | null = null;
+    let tickInterval: number | null = null;
+
+    const stopPolling = () => {
+      if (pollInterval !== null) {
+        window.clearInterval(pollInterval);
+        pollInterval = null;
+      }
+      if (tickInterval !== null) {
+        window.clearInterval(tickInterval);
+        tickInterval = null;
+      }
+    };
+
+    const startPolling = () => {
+      if (!active || document.visibilityState !== "visible") return;
+      stopPolling();
+
+      pollInterval = window.setInterval(() => {
+        if (document.visibilityState !== "visible") {
+          stopPolling();
+          return;
+        }
+        void fetchNotifications({ silent: true });
+      }, POLL_INTERVAL_MS);
+
+      tickInterval = window.setInterval(() => {
+        if (document.visibilityState !== "visible") {
+          stopPolling();
+          return;
+        }
+        setNowTick(Date.now());
+      }, TIME_TICK_INTERVAL_MS);
+    };
 
     const initialTimer = window.setTimeout(() => {
-      if (active) {
+      if (active && document.visibilityState === "visible") {
         void fetchNotifications({ force: true, silent: true });
+        startPolling();
       }
     }, 0);
 
-    const pollInterval = window.setInterval(() => {
+    const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        setNowTick(Date.now());
         void fetchNotifications({ silent: true });
+        startPolling();
+      } else {
+        stopPolling();
+        abortControllerRef.current?.abort();
       }
-    }, POLL_INTERVAL_MS);
+    };
 
-    const tickInterval = window.setInterval(() => {
-      setNowTick(Date.now());
-    }, TIME_TICK_INTERVAL_MS);
-
-    const handleVisibilityOrFocus = () => {
+    const handleFocus = () => {
       if (document.visibilityState === "visible") {
         void fetchNotifications({ silent: true });
+        startPolling();
       }
     };
 
     const handleOnline = () => {
-      void fetchNotifications({ force: true, silent: true });
+      if (document.visibilityState === "visible") {
+        void fetchNotifications({ force: true, silent: true });
+        startPolling();
+      }
     };
 
     const unsubscribeSync = subscribeAdminNotificationSync(() => {
-      void fetchNotifications({ force: true, silent: true });
+      if (document.visibilityState === "visible") {
+        void fetchNotifications({ force: true, silent: true });
+      }
     });
 
-    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
-    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleFocus);
     window.addEventListener("online", handleOnline);
 
     return () => {
       active = false;
       window.clearTimeout(initialTimer);
-      window.clearInterval(pollInterval);
-      window.clearInterval(tickInterval);
+      stopPolling();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (ringTimerRef.current) window.clearTimeout(ringTimerRef.current);
       abortControllerRef.current?.abort();
       unsubscribeSync();
-      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
-      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleFocus);
       window.removeEventListener("online", handleOnline);
     };
   }, [fetchNotifications]);

@@ -14,9 +14,11 @@ import {
   getThumbnailFotoUrl,
 } from "@/lib/laporanPhoto";
 import {
+  isArchivedLaporanStatus,
   normalizeLaporanStatus,
   type StatusLaporanTerkini,
 } from "@/lib/laporanStatus";
+import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -35,14 +37,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 
-const STATUS_OPTIONS: StatusLaporanTerkini[] = [
-  "Terkirim",
-  "Sedang Diverifikasi",
-  "Terverifikasi",
-  "Diproses",
-  "Selesai",
-  "Ditolak",
-];
+const STATUS_OPTIONS: StatusLaporanTerkini[] = ["Selesai", "Ditolak"];
 
 // Helper Format Tanggal
 function formatTanggalLong(dateStr: string | null | undefined): string {
@@ -180,9 +175,134 @@ export default function UserRiwayatLaporanPage() {
   }, [selectedDetail]);
 
   const lastEtagRef = useRef<string | null>(null);
+  const photoCacheRef = useRef<
+    Record<number, { foto: string | string[] | null; updatedKey: string }>
+  >({});
+  const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
+  const [loadingRowFotoId, setLoadingRowFotoId] = useState<number | null>(null);
+
+  const ensureDetailFotoLoaded = useCallback(
+    async (item: LaporanItem): Promise<string | string[] | null> => {
+      if (item.foto != null) {
+        return item.foto;
+      }
+      if (!item.has_foto) {
+        return null;
+      }
+
+      const updatedKey = String(item.tanggal_rubah ?? item.tanggal_buat ?? "");
+      const cached = photoCacheRef.current[item.id_laporan];
+      if (cached && cached.updatedKey === updatedKey) {
+        setLaporanList((prev) =>
+          prev.map((row) =>
+            row.id_laporan === item.id_laporan
+              ? { ...row, foto: cached.foto }
+              : row
+          )
+        );
+        setSelectedDetail((prev) =>
+          prev && prev.id_laporan === item.id_laporan
+            ? { ...prev, foto: cached.foto }
+            : prev
+        );
+        return cached.foto;
+      }
+
+      setLoadingFotoId(item.id_laporan);
+      try {
+        const res = await laporanApi.getById(item.id_laporan);
+        if (res.status === "success" && res.data) {
+          const loadedFoto = (res.data as LaporanItem).foto ?? null;
+          photoCacheRef.current[item.id_laporan] = {
+            foto: loadedFoto,
+            updatedKey,
+          };
+          setLaporanList((prev) =>
+            prev.map((row) =>
+              row.id_laporan === item.id_laporan
+                ? { ...row, foto: loadedFoto }
+                : row
+            )
+          );
+          setSelectedDetail((prev) =>
+            prev && prev.id_laporan === item.id_laporan
+              ? { ...prev, foto: loadedFoto }
+              : prev
+          );
+          return loadedFoto;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        setLoadingFotoId((current) =>
+          current === item.id_laporan ? null : current
+        );
+      }
+    },
+    []
+  );
+
+  const handleOpenDetail = useCallback(
+    (lap: LaporanItem) => {
+      setSelectedDetail(lap);
+      void ensureDetailFotoLoaded(lap);
+    },
+    [ensureDetailFotoLoaded]
+  );
+
+  const handleOpenRowFoto = useCallback(
+    async (lap: LaporanItem) => {
+      const existingFotos = getFotoList(
+        lap.foto as string | string[] | null | undefined
+      )
+        .map(resolveFotoUrl)
+        .filter((url) => url.length > 0);
+
+      if (existingFotos.length === 1) {
+        setPreviewGallery({ images: existingFotos, index: 0 });
+        return;
+      }
+      if (existingFotos.length > 1) {
+        setSelectedDetail(lap);
+        return;
+      }
+      if (!lap.has_foto) {
+        return;
+      }
+
+      setLoadingRowFotoId(lap.id_laporan);
+      try {
+        const loadedFoto = await ensureDetailFotoLoaded(lap);
+        const resolvedFotos = getFotoList(
+          loadedFoto as string | string[] | null | undefined
+        )
+          .map(resolveFotoUrl)
+          .filter((url) => url.length > 0);
+
+        if (resolvedFotos.length === 1) {
+          setPreviewGallery({ images: resolvedFotos, index: 0 });
+        } else {
+          setSelectedDetail({ ...lap, foto: loadedFoto });
+        }
+      } finally {
+        setLoadingRowFotoId((current) =>
+          current === lap.id_laporan ? null : current
+        );
+      }
+    },
+    [ensureDetailFotoLoaded]
+  );
+
+  useEffect(() => {
+    if (!selectedDetail || selectedDetail.foto != null || !selectedDetail.has_foto) {
+      return;
+    }
+    void ensureDetailFotoLoaded(selectedDetail);
+  }, [selectedDetail, ensureDetailFotoLoaded]);
 
   // ── Ambil Data Backend (mendukung silent ETag polling agar sinkronisasi status tampil real-time) ──
-  const fetchLaporan = useCallback(async (silent = false) => {
+  const fetchLaporan = useCallback(async (silent = false, bypassEtag = false) => {
     if (silent && isOffline()) {
       return;
     }
@@ -201,7 +321,8 @@ export default function UserRiwayatLaporanPage() {
       }
 
       const res = await laporanApi.getAll(nim, {
-        ifNoneMatch: silent ? lastEtagRef.current : undefined,
+        include_foto: false,
+        ifNoneMatch: silent && !bypassEtag ? lastEtagRef.current : undefined,
       });
 
       if (res.not_modified) {
@@ -216,15 +337,39 @@ export default function UserRiwayatLaporanPage() {
       }
 
       if (res.status === "success" && Array.isArray(res.data)) {
-        const sortedData = (res.data as LaporanItem[]).sort(
-          (a, b) => b.id_laporan - a.id_laporan
-        );
+        const sortedData = (res.data as LaporanItem[])
+          .map((item) => {
+            const updatedKey = String(
+              item.tanggal_rubah ?? item.tanggal_buat ?? ""
+            );
+            const cached = photoCacheRef.current[item.id_laporan];
+            if (item.foto != null) {
+              photoCacheRef.current[item.id_laporan] = {
+                foto: item.foto,
+                updatedKey,
+              };
+              return item;
+            }
+            if (cached && cached.updatedKey === updatedKey) {
+              return { ...item, foto: cached.foto };
+            }
+            if (cached && cached.updatedKey !== updatedKey) {
+              delete photoCacheRef.current[item.id_laporan];
+            }
+            return item;
+          })
+          .sort((a, b) => b.id_laporan - a.id_laporan);
         setLaporanList(sortedData);
-        setSelectedDetail((prev) =>
-          prev
-            ? (sortedData.find((item) => item.id_laporan === prev.id_laporan) ?? prev)
-            : null
-        );
+        setSelectedDetail((prev) => {
+          if (!prev) return null;
+          const found = sortedData.find(
+            (item) => item.id_laporan === prev.id_laporan
+          );
+          if (!found || !isArchivedLaporanStatus(found.status_terkini)) {
+            return null;
+          }
+          return found;
+        });
       } else if (!silent) {
         setFetchError(
           formatUserFriendlyError(
@@ -267,20 +412,59 @@ export default function UserRiwayatLaporanPage() {
   useEffect(() => {
     if (authLoading || !nim) return;
 
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible") {
-        void fetchLaporan(true);
+    let intervalId: number | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
       }
     };
 
-    const intervalId = window.setInterval(refreshIfVisible, 15000);
-    window.addEventListener("focus", refreshIfVisible);
-    document.addEventListener("visibilitychange", refreshIfVisible);
+    const startPolling = () => {
+      if (document.visibilityState !== "visible") return;
+      stopPolling();
+      intervalId = window.setInterval(() => {
+        if (document.visibilityState !== "visible") {
+          stopPolling();
+          return;
+        }
+        void fetchLaporan(true);
+      }, 15000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true);
+        startPolling();
+      } else {
+        stopPolling();
+      }
+    };
+
+    const handleFocus = () => {
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true);
+        startPolling();
+      }
+    };
+
+    const unsubscribeSync = subscribeAdminNotificationSync((reason) => {
+      if (reason === "read_updated") return;
+      if (document.visibilityState === "visible") {
+        void fetchLaporan(true, true);
+      }
+    });
+
+    startPolling();
+    window.addEventListener("focus", handleFocus);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener("focus", refreshIfVisible);
-      document.removeEventListener("visibilitychange", refreshIfVisible);
+      stopPolling();
+      unsubscribeSync();
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [authLoading, nim, fetchLaporan]);
 
@@ -290,22 +474,26 @@ export default function UserRiwayatLaporanPage() {
     return () => window.clearTimeout(timer);
   }, [searchTerm, filterStatus, filterKategori]);
 
-  // ── Hitung KPI ──
-  const totalLaporan = laporanList.length;
-  const sedangDiproses = laporanList.filter((l) =>
-    ["Sedang Diverifikasi", "Terverifikasi", "Diproses"].includes(
-      normalizeLaporanStatus(l.status_terkini)
-    )
-  ).length;
-  const selesaiCount = laporanList.filter(
+  // ── Pemisahan Dinamis: Riwayat Laporan hanya menampilkan arsip Selesai & Ditolak ──
+  const archivedLaporanList = useMemo(
+    () =>
+      laporanList.filter((item) =>
+        isArchivedLaporanStatus(item.status_terkini)
+      ),
+    [laporanList]
+  );
+
+  // ── Hitung KPI Arsip ──
+  const totalRiwayat = archivedLaporanList.length;
+  const selesaiCount = archivedLaporanList.filter(
     (l) => normalizeLaporanStatus(l.status_terkini) === "Selesai"
   ).length;
-  const ditolakCount = laporanList.filter(
+  const ditolakCount = archivedLaporanList.filter(
     (l) => normalizeLaporanStatus(l.status_terkini) === "Ditolak"
   ).length;
 
   // ── Filter Data ──
-  const filteredList = laporanList.filter((item) => {
+  const filteredList = archivedLaporanList.filter((item) => {
     const searchLow = searchTerm.toLowerCase();
     const matchesSearch =
       searchTerm === "" ||
@@ -324,9 +512,10 @@ export default function UserRiwayatLaporanPage() {
   });
 
   const totalPages = Math.ceil(filteredList.length / itemsPerPage) || 1;
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedData = filteredList.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+    (safeCurrentPage - 1) * itemsPerPage,
+    safeCurrentPage * itemsPerPage
   );
 
   const renderStatusBadge = (rawStatus?: string | null) => {
@@ -394,48 +583,34 @@ export default function UserRiwayatLaporanPage() {
           onToggleSidebar={() => setIsSidebarOpen(true)}
         />
 
-        <main className="flex-1 overflow-y-auto bg-[#F3F4F6] p-0 md:p-6 lg:p-8">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#F3F4F6] px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 md:p-6 lg:p-8">
           <div className="mx-auto max-w-6xl space-y-3 md:space-y-5">
             {fetchError && (
-              <div className="px-3 pt-3 md:p-0">
-                <NetworkErrorAlert
-                  message={fetchError}
-                  onRetry={() => void fetchLaporan()}
-                  retrying={loading}
-                  onDismiss={() => setFetchError("")}
-                />
-              </div>
+              <NetworkErrorAlert
+                message={fetchError}
+                onRetry={() => void fetchLaporan()}
+                retrying={loading}
+                onDismiss={() => setFetchError("")}
+              />
             )}
-            {/* ═══ KELOMPOK 1: STATUS LAPORAN ═══ */}
-            <section aria-label="Ringkasan Status Laporan">
-              {/* Mobile: 4 Card Status Kompak (ukuran tetap ringkas) */}
-              <div className="md:hidden px-3 pt-3">
-                <div className="grid grid-cols-4 gap-2 text-center">
-                  <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs px-1 py-2.5 flex flex-col items-center">
+            {/* ═══ KELOMPOK 1: RINGKASAN ARSIP RIWAYAT LAPORAN ═══ */}
+            <section aria-label="Ringkasan Riwayat Laporan">
+              {/* Mobile: 3 Card Status Arsip Kompak */}
+              <div className="md:hidden">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
                     <div className="w-7 h-7 rounded-lg bg-red-50 text-[#7A0C0C] flex items-center justify-center border border-red-100 mb-1">
                       <FileText className="w-3.5 h-3.5" />
                     </div>
                     <span className="text-base font-extrabold text-slate-900 leading-none">
-                      {totalLaporan}
+                      {totalRiwayat}
                     </span>
                     <span className="text-[10px] font-semibold text-slate-500 mt-1 truncate max-w-full">
-                      Total
+                      Total Riwayat
                     </span>
                   </div>
 
-                  <div className="bg-white rounded-xl border border-amber-200/70 shadow-2xs px-1 py-2.5 flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 mb-1">
-                      <Clock className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-base font-extrabold text-amber-600 leading-none">
-                      {sedangDiproses}
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 mt-1 truncate max-w-full">
-                      Diproses
-                    </span>
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-emerald-200/70 shadow-2xs px-1 py-2.5 flex flex-col items-center">
+                  <div className="bg-white rounded-xl border border-emerald-200/70 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
                     <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 mb-1">
                       <CheckCircle2 className="w-3.5 h-3.5" />
                     </div>
@@ -447,7 +622,7 @@ export default function UserRiwayatLaporanPage() {
                     </span>
                   </div>
 
-                  <div className="bg-white rounded-xl border border-red-200/70 shadow-2xs px-1 py-2.5 flex flex-col items-center">
+                  <div className="bg-white rounded-xl border border-red-200/70 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
                     <div className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center border border-red-100 mb-1">
                       <XCircle className="w-3.5 h-3.5" />
                     </div>
@@ -461,37 +636,22 @@ export default function UserRiwayatLaporanPage() {
                 </div>
               </div>
 
-              {/* Desktop: 4 KPI Cards (dipertahankan) */}
-              <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Desktop: 3 KPI Cards Arsip (Selesai & Ditolak) */}
+              <div className="hidden md:grid md:grid-cols-3 gap-4">
                 <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
                   <div>
                     <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      TOTAL LAPORAN
+                      TOTAL RIWAYAT
                     </p>
                     <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
-                      {totalLaporan}
+                      {totalRiwayat}
                     </h3>
-                    <p className="text-[11px] text-slate-400 mt-1">Semua kampus</p>
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Selesai &amp; ditolak
+                    </p>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-red-50 text-[#7A0C0C] flex items-center justify-center border border-red-100 shrink-0">
                     <FileText className="w-5 h-5" />
-                  </div>
-                </div>
-
-                <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      SEDANG DIPROSES
-                    </p>
-                    <h3 className="text-2xl font-extrabold text-amber-600 mt-1">
-                      {sedangDiproses}
-                    </h3>
-                    <p className="text-[11px] text-amber-600/80 mt-1">
-                      Verifikasi & Teknisi
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100 shrink-0">
-                    <Clock className="w-5 h-5" />
                   </div>
                 </div>
 
@@ -531,73 +691,93 @@ export default function UserRiwayatLaporanPage() {
               </div>
             </section>
 
-            {/* ═══ MOBILE: PANEL PENCARIAN & FILTER TERPISAH ═══ */}
-            <section aria-label="Pencarian dan Filter Laporan" className="md:hidden px-3">
-              <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs p-2.5 space-y-2">
-                <div className="flex items-center gap-1.5">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            {/* ═══ KELOMPOK 2: PENCARIAN, FILTER & DAFTAR LAPORAN ═══ */}
+            <section
+              aria-label="Filter dan Daftar Laporan"
+              className="min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs md:border-slate-200/80 md:shadow-2xs overflow-hidden w-full"
+            >
+              {/* Mobile: Header, Pencarian & Filter terintegrasi di dalam card Daftar Laporan (selaras dengan lihat-status) */}
+              <div className="md:hidden p-3 sm:p-4 border-b border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-800">
+                      Daftar Riwayat Laporan
+                    </h3>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {filteredList.length} laporan ditemukan
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(searchTerm || filterStatus !== "Semua" || filterKategori !== "Semua") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTerm("");
+                          setFilterStatus("Semua");
+                          setFilterKategori("Semua");
+                          setCurrentPage(1);
+                        }}
+                        className="text-xs font-semibold text-[#7A0C0C] hover:underline cursor-pointer"
+                      >
+                        Reset Filter
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void fetchLaporan(false)}
+                      disabled={loading}
+                      aria-label="Muat ulang data"
+                      title="Muat ulang data"
+                      className="w-8 h-8 shrink-0 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-200 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+                      />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="relative">
+                    <Search className="pointer-events-none w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="Cari ID, deskripsi, atau lokasi..."
-                      className="w-full h-8 pl-8 pr-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs placeholder:text-[11px] outline-none focus:border-[#7A0C0C] focus:bg-white transition-colors"
+                      placeholder="Cari ID, lokasi, atau deskripsi..."
+                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm outline-none transition focus:border-[#7A0C0C] focus:bg-white focus:ring-2 focus:ring-[#7A0C0C]/10"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void fetchLaporan(false)}
-                    disabled={loading}
-                    aria-label="Muat ulang data"
-                    title="Muat ulang data"
-                    className="w-8 h-8 shrink-0 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-200 rounded-lg text-slate-600 transition-colors cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
-                    />
-                  </button>
-                </div>
 
-                <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    aria-label="Filter status"
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="w-full min-w-0 h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 outline-none focus:border-[#7A0C0C] cursor-pointer"
-                  >
-                    <option value="Semua">Status</option>
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      aria-label="Filter status"
+                      value={filterStatus}
+                      onChange={(e) => setFilterStatus(e.target.value)}
+                      className="h-9.5 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 outline-none transition focus:border-[#7A0C0C] focus:bg-white cursor-pointer"
+                    >
+                      <option value="Semua">Semua Status</option>
+                      {STATUS_OPTIONS.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
 
-                  <select
-                    aria-label="Filter kategori"
-                    value={filterKategori}
-                    onChange={(e) => setFilterKategori(e.target.value)}
-                    className="w-full min-w-0 h-8 px-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 outline-none focus:border-[#7A0C0C] cursor-pointer"
-                  >
-                    <option value="Semua">Kategori</option>
-                    <option value="Fasilitas">Fasilitas</option>
-                    <option value="Kebersihan">Kebersihan</option>
-                  </select>
+                    <select
+                      aria-label="Filter kategori"
+                      value={filterKategori}
+                      onChange={(e) => setFilterKategori(e.target.value)}
+                      className="h-9.5 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 outline-none transition focus:border-[#7A0C0C] focus:bg-white cursor-pointer"
+                    >
+                      <option value="Semua">Semua Kategori</option>
+                      <option value="Fasilitas">Fasilitas</option>
+                      <option value="Kebersihan">Kebersihan</option>
+                    </select>
+                  </div>
                 </div>
               </div>
-            </section>
 
-            {/* Separator Jelas antara Ringkasan/Filter dan Tabel Daftar Laporan (Mobile) */}
-            <div className="md:hidden px-3" aria-hidden="true">
-              <div className="h-px w-full bg-slate-300/80" />
-            </div>
-
-            {/* ═══ KELOMPOK 2: PENCARIAN, FILTER & DAFTAR LAPORAN ═══ */}
-            <section
-              aria-label="Filter dan Daftar Laporan"
-              className="bg-white border-t border-slate-200/90 shadow-2xs md:rounded-2xl md:border md:border-slate-200/80 md:shadow-2xs overflow-hidden w-full"
-            >
               {/* Panel Pencarian & Filter — Desktop tergabung di bagian atas Kelompok 2 */}
               <div className="hidden md:flex p-4 border-b border-slate-200/80 flex-row items-center justify-between gap-3">
                 <div className="relative flex-1">
@@ -680,7 +860,9 @@ export default function UserRiwayatLaporanPage() {
                           colSpan={2}
                           className="py-10 text-center text-xs text-slate-400"
                         >
-                          Belum ada data riwayat laporan.
+                          {archivedLaporanList.length === 0
+                            ? "Belum ada riwayat laporan yang selesai atau ditolak."
+                            : "Tidak ada riwayat laporan yang sesuai filter."}
                         </td>
                       </tr>
                     ) : (
@@ -693,11 +875,11 @@ export default function UserRiwayatLaporanPage() {
                             key={`mobile-${lap.id_laporan}`}
                             role="button"
                             tabIndex={0}
-                            onClick={() => setSelectedDetail(lap)}
+                            onClick={() => handleOpenDetail(lap)}
                             onKeyDown={(e) => {
                               if (e.key === "Enter" || e.key === " ") {
                                 e.preventDefault();
-                                setSelectedDetail(lap);
+                                handleOpenDetail(lap);
                               }
                             }}
                             className="active:bg-red-50/60 hover:bg-slate-50/90 transition-colors cursor-pointer"
@@ -782,7 +964,9 @@ export default function UserRiwayatLaporanPage() {
                           colSpan={6}
                           className="py-12 text-center text-slate-400"
                         >
-                          Belum ada data riwayat laporan.
+                          {archivedLaporanList.length === 0
+                            ? "Belum ada riwayat laporan yang selesai atau ditolak."
+                            : "Tidak ada riwayat laporan yang sesuai pencarian atau filter."}
                         </td>
                       </tr>
                     ) : (
@@ -825,20 +1009,21 @@ export default function UserRiwayatLaporanPage() {
                               {renderStatusBadge(lap.status_terkini)}
                             </td>
                             <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap text-xs text-slate-500">
-                              {firstFotoUrl ? (
+                              {firstFotoUrl || Boolean(lap.has_foto) ? (
                                 <button
                                   type="button"
+                                  disabled={loadingRowFotoId === lap.id_laporan}
                                   onClick={() => {
-                                    if (rowFotos.length === 1) {
-                                      setPreviewGallery({ images: rowFotos, index: 0 });
-                                    } else {
-                                      setSelectedDetail(lap);
-                                    }
+                                    void handleOpenRowFoto(lap);
                                   }}
                                   title="Klik untuk melihat foto"
-                                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-red-50 hover:text-[#7A0C0C] hover:border-red-200 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer"
+                                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-red-50 hover:text-[#7A0C0C] hover:border-red-200 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60"
                                 >
-                                  <Paperclip className="w-3 h-3 shrink-0" />
+                                  {loadingRowFotoId === lap.id_laporan ? (
+                                    <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
+                                  ) : (
+                                    <Paperclip className="w-3 h-3 shrink-0" />
+                                  )}
                                   <span>
                                     {rowFotos.length > 1
                                       ? `Foto (${rowFotos.length})`
@@ -858,7 +1043,7 @@ export default function UserRiwayatLaporanPage() {
                             </td>
                             <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
                               <button
-                                onClick={() => setSelectedDetail(lap)}
+                                onClick={() => handleOpenDetail(lap)}
                                 className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <span>Detail</span>
@@ -874,20 +1059,24 @@ export default function UserRiwayatLaporanPage() {
               </div>
 
               {/* Pagination */}
-              <div className="px-3 md:px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:pb-3 bg-white md:bg-slate-50/50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500">
+              <div className="px-3 md:px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500">
                 <p>
                   Menampilkan{" "}
                   {paginatedData.length > 0
-                    ? (currentPage - 1) * itemsPerPage + 1
+                    ? (safeCurrentPage - 1) * itemsPerPage + 1
                     : 0}{" "}
-                  - {Math.min(currentPage * itemsPerPage, filteredList.length)}{" "}
-                  dari {filteredList.length} pengajuan laporan
+                  - {Math.min(safeCurrentPage * itemsPerPage, filteredList.length)}{" "}
+                  dari {filteredList.length} riwayat laporan
                 </p>
 
                 <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-1">
                   <button
-                    onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))}
-                    disabled={currentPage === 1}
+                    onClick={() =>
+                      setCurrentPage((p) =>
+                        Math.max(Math.min(p, totalPages) - 1, 1)
+                      )
+                    }
+                    disabled={safeCurrentPage === 1}
                     className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     Sebelumnya
@@ -898,7 +1087,7 @@ export default function UserRiwayatLaporanPage() {
                         key={p}
                         onClick={() => setCurrentPage(p)}
                         className={`min-h-[36px] min-w-[36px] sm:min-h-0 sm:min-w-0 sm:w-7 sm:h-7 rounded-lg font-bold transition-colors cursor-pointer ${
-                          currentPage === p
+                          safeCurrentPage === p
                             ? "bg-[#7A0C0C] text-white"
                             : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
                         }`}
@@ -909,9 +1098,11 @@ export default function UserRiwayatLaporanPage() {
                   )}
                   <button
                     onClick={() =>
-                      setCurrentPage((p) => Math.min(p + 1, totalPages))
+                      setCurrentPage((p) =>
+                        Math.min(Math.min(p, totalPages) + 1, totalPages)
+                      )
                     }
-                    disabled={currentPage === totalPages}
+                    disabled={safeCurrentPage === totalPages}
                     className="min-h-[36px] sm:min-h-0 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 disabled:opacity-40 transition-colors cursor-pointer"
                   >
                     Berikutnya
@@ -951,9 +1142,9 @@ export default function UserRiwayatLaporanPage() {
                   type="button"
                   onClick={() => setSelectedDetail(null)}
                   aria-label="Tutup detail laporan"
-                  className="w-9 h-9 sm:w-auto sm:h-auto sm:p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center transition-colors cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 hover:text-slate-900 cursor-pointer"
                 >
-                  <X className="w-5 h-5" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
@@ -1010,7 +1201,13 @@ export default function UserRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                {selectedFotoList.length > 0 ? (
+                {loadingFotoId === selectedDetail.id_laporan &&
+                selectedFotoList.length === 0 ? (
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl text-slate-500 text-xs flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                    <span>Memuat foto pendukung...</span>
+                  </div>
+                ) : selectedFotoList.length > 0 ? (
                   <div
                     className={`grid gap-3 ${
                       selectedFotoList.length > 1
@@ -1240,23 +1437,23 @@ export default function UserRiwayatLaporanPage() {
                 </span>
               )}
 
-              <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto justify-end">
                 {selectedStatus === "Terkirim" && (
                   <button
                     type="button"
                     onClick={() =>
                       handleGoToUbahPengajuan(selectedDetail.id_laporan)
                     }
-                    className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-xs transition-all cursor-pointer"
+                    className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#7A0C0C]/25 bg-red-50 px-4 py-2 text-sm font-semibold text-[#7A0C0C] transition hover:bg-red-100 cursor-pointer"
                   >
-                    <Edit3 className="w-3.5 h-3.5" />
+                    <Edit3 className="h-4 w-4" />
                     <span>Ubah Pengajuan</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setSelectedDetail(null)}
-                  className="flex-1 sm:flex-none min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-semibold transition-all cursor-pointer"
+                  className="w-full sm:w-auto min-h-[42px] rounded-xl bg-[#7A0C0C] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#650909] cursor-pointer"
                 >
                   Tutup
                 </button>

@@ -69,12 +69,13 @@ class PriorityDashboardController extends Controller
     }
 
     /**
-     * Kecualikan laporan berstatus terbaru "Ditolak" dari tabel & ringkasan Dashboard Prioritas.
+     * Kecualikan laporan berstatus terbaru "Ditolak" atau "Selesai" (sudah masuk halaman Riwayat)
+     * dari tabel & ringkasan Dashboard Prioritas.
      */
-    private function applyNotRejectedFilter(object $query): object
+    private function applyActiveOnlyFilter(object $query): object
     {
         return $query->whereRaw(
-            "LOWER(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim')) <> 'ditolak'"
+            "LOWER(TRIM(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim'))) NOT IN ('ditolak', 'selesai')"
         );
     }
 
@@ -131,7 +132,7 @@ class PriorityDashboardController extends Controller
             ->visibleToAdmin($admin)
             ->whereNull('priority_assessments.id');
 
-        $this->applyNotRejectedFilter($query);
+        $this->applyActiveOnlyFilter($query);
 
         return $query->exists();
     }
@@ -164,7 +165,7 @@ class PriorityDashboardController extends Controller
             $this->applyGroupRepresentativeFilter($query, true, 'lg');
         }
 
-        $this->applyNotRejectedFilter($query);
+        $this->applyActiveOnlyFilter($query);
 
         if ($admin) {
             if ($campus = $admin->resolvedCampus()) {
@@ -317,7 +318,7 @@ class PriorityDashboardController extends Controller
                     $this->applyGroupRepresentativeFilter($baseQuery, true, 'lg');
                 }
 
-                $this->applyNotRejectedFilter($baseQuery);
+                $this->applyActiveOnlyFilter($baseQuery);
 
                 if ($katFilter !== null) {
                     $baseQuery->whereRaw('LOWER(laporan.kategori_laporan) = ?', [$katFilter]);
@@ -535,7 +536,7 @@ class PriorityDashboardController extends Controller
                 $this->applyGroupRepresentativeFilter($laporansQuery, true, 'lg');
             }
 
-            $this->applyNotRejectedFilter($laporansQuery);
+            $this->applyActiveOnlyFilter($laporansQuery);
 
             $laporans = $laporansQuery->get();
 
@@ -864,7 +865,7 @@ class PriorityDashboardController extends Controller
                     $this->applyGroupRepresentativeFilter($rowsQuery, true, 'lg');
                 }
 
-                $this->applyNotRejectedFilter($rowsQuery);
+                $this->applyActiveOnlyFilter($rowsQuery);
 
                 if ($admin) {
                     if ($campus = $admin->resolvedCampus()) {
@@ -911,7 +912,7 @@ class PriorityDashboardController extends Controller
                 $this->applyGroupRepresentativeFilter($laporansQuery, true, 'lg');
             }
 
-            $this->applyNotRejectedFilter($laporansQuery);
+            $this->applyActiveOnlyFilter($laporansQuery);
 
             $laporans = $laporansQuery->get();
             $assessments = $this->scoringService->assessReadOnlyMany($laporans);
@@ -942,7 +943,7 @@ class PriorityDashboardController extends Controller
                 ->select($this->lightweightLaporanColumns($hasGroupingSchema))
                 ->visibleToAdmin($admin);
 
-            $this->applyNotRejectedFilter($laporansQuery);
+            $this->applyActiveOnlyFilter($laporansQuery);
 
             $laporans = $laporansQuery->get();
             $assessments = $this->scoringService->assessAndSaveMany($laporans, true);

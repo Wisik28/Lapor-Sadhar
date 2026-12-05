@@ -26,7 +26,7 @@ export default function AdminLoginPage() {
 
     const result = await authApi.adminLogin({ username: username.trim(), password, jabatan });
     if (result.status === "success" && result.user && result.token) {
-      refresh();
+      refresh("admin");
       router.replace(getAdminHomeRoute(result.user));
     } else {
       setError(result.message || "Username atau kata sandi tidak sesuai.");

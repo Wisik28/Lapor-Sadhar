@@ -10,6 +10,7 @@ import {
   LogOut,
   X
 } from "lucide-react";
+import { authApi } from "@/lib/api";
 
 export interface SidebarProps {
   activeMenu?: string;
@@ -58,15 +59,12 @@ export default function Sidebar({
     return propActiveMenu || "";
   }, [pathname, propActiveMenu]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     if (onLogout) {
       onLogout();
     } else {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("user_session");
-        localStorage.removeItem("auth_token");
-        window.location.href = "/login";
-      }
+      await authApi.logout();
+      router.replace("/login");
     }
   };
 

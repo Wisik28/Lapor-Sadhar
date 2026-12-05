@@ -19,11 +19,13 @@ import {
   Info
 } from "lucide-react";
 import { authApi } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
 type UserType = "mahasiswa" | "karyawan";
 
 export default function RegisterPage() {
   const router = useRouter();
+  const { refresh } = useAuth();
   const [tipeUser, setTipeUser] = useState<UserType>("mahasiswa");
   const [nomorIdentitas, setNomorIdentitas] = useState("");
   const [nama, setNama] = useState("");
@@ -78,6 +80,7 @@ export default function RegisterPage() {
       });
 
       if (res.status === "success") {
+        refresh("user");
         setSuccessMessage(
           res.message || "Pendaftaran akun berhasil! Mengalihkan ke halaman formulir laporan..."
         );
