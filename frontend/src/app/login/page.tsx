@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -18,6 +18,8 @@ import { authApi } from "@/lib/api";
 import { getAdminHomeRoute } from "@/lib/admin-positions";
 import { useAuth } from "@/context/AuthContext";
 
+const REMEMBER_LOGIN_KEY = "lapor_sadhar_remember_login";
+
 export default function LoginPage() {
   const router = useRouter();
   const { refresh } = useAuth();
@@ -28,6 +30,27 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(REMEMBER_LOGIN_KEY);
+      if (!saved) return;
+
+      const parsed = JSON.parse(saved) as {
+        identifier?: string;
+        password?: string;
+        remember?: boolean;
+      };
+
+      if (parsed.remember) {
+        setIdentifier(parsed.identifier ?? "");
+        setPassword(parsed.password ?? "");
+        setRememberMe(true);
+      }
+    } catch {
+      localStorage.removeItem(REMEMBER_LOGIN_KEY);
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,11 +76,11 @@ export default function LoginPage() {
         setSuccessMessage(res.message || "Login berhasil! Sedang mengalihkan...");
 
         const targetRoute =
-          res.redirect_to && res.redirect_to.startsWith('/') && res.redirect_to !== '/login'
+          res.redirect_to && res.redirect_to.startsWith("/") && res.redirect_to !== "/login"
             ? res.redirect_to
-            : res.user?.role === 'Admin'
+            : res.user?.role === "Admin"
               ? getAdminHomeRoute(res.user)
-              : '/buat-laporan';
+              : "/buat-laporan";
 
         setTimeout(() => {
           router.replace(targetRoute);
@@ -210,7 +233,13 @@ export default function LoginPage() {
                   <input
                     type="checkbox"
                     checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setRememberMe(checked);
+                      if (!checked) {
+                        localStorage.removeItem(REMEMBER_LOGIN_KEY);
+                      }
+                    }}
                     className="rounded border-slate-300 text-[#7A0C0C] focus:ring-[#7A0C0C] w-3.5 h-3.5"
                   />
                   <span className="text-xs text-slate-600">Ingat Saya</span>
