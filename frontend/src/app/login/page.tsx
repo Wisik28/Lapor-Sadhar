@@ -57,38 +57,40 @@ export default function LoginPage() {
     setErrorMessage("");
     setSuccessMessage("");
 
-    if (!identifier.trim() || !password) {
+    const cleanIdentifier = identifier.trim();
+    if (!cleanIdentifier || !password) {
       setErrorMessage("Mohon lengkapi NIM/NIP dan kata sandi.");
       return;
+    }
+
+    // Simpan atau hapus kredensial SEBELUM authApi.login memicu perubahan sesi & redirect
+    try {
+      if (rememberMe) {
+        window.localStorage.setItem(
+          REMEMBER_LOGIN_KEY,
+          JSON.stringify({
+            identifier: cleanIdentifier,
+            password,
+            remember: true,
+          })
+        );
+      } else {
+        window.localStorage.removeItem(REMEMBER_LOGIN_KEY);
+      }
+    } catch {
+      // Abaikan jika penyimpanan lokal dibatasi browser
     }
 
     setIsLoading(true);
 
     try {
       const res = await authApi.login({
-        identifier: identifier.trim(),
+        identifier: cleanIdentifier,
         password,
         role: "semua",
       });
 
       if (res.status === "success" && res.user && res.token) {
-        try {
-          if (rememberMe) {
-            localStorage.setItem(
-              REMEMBER_LOGIN_KEY,
-              JSON.stringify({
-                identifier: identifier.trim(),
-                password,
-                remember: true,
-              })
-            );
-          } else {
-            localStorage.removeItem(REMEMBER_LOGIN_KEY);
-          }
-        } catch {
-          // Abaikan jika penyimpanan lokal dibatasi browser
-        }
-
         refresh("user");
         setSuccessMessage(res.message || "Login berhasil! Sedang mengalihkan...");
 
