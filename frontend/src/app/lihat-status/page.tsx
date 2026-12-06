@@ -608,7 +608,7 @@ export default function LihatStatusPage() {
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 md:p-8">
           <div className="mx-auto max-w-6xl space-y-3 md:space-y-5">
             {/* Desktop only: Section Pantau Status Laporan dipertahankan */}
-            <section className="hidden md:block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+            {/* <section className="hidden md:block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
               <div className="flex flex-col justify-between gap-3.5 sm:flex-row sm:items-center sm:gap-4">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-xl border border-red-100 bg-red-50">
@@ -629,7 +629,7 @@ export default function LihatStatusPage() {
                   Perbarui Data
                 </button>
               </div>
-            </section>
+            </section> */}
 
             {error && (
               <NetworkErrorAlert

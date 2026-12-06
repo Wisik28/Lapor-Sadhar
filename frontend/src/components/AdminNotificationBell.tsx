@@ -537,13 +537,6 @@ export default function AdminNotificationBell({
                     {unreadCount} baru
                   </span>
                 )}
-                <span
-                  title="Pembaruan otomatis aktif"
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/80 text-[10px] font-semibold text-emerald-700"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Live</span>
-                </span>
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
@@ -797,10 +790,6 @@ export default function AdminNotificationBell({
                                   <span>Tandai dibaca</span>
                                 </button>
                               )}
-                              <span className="inline-flex items-center gap-0.5 font-semibold text-[#7A0C0C]">
-                                <span>Detail</span>
-                                <ExternalLink className="w-2.5 h-2.5" />
-                              </span>
                             </div>
                           </div>
                         </div>

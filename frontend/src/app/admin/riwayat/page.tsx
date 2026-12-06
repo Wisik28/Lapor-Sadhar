@@ -583,7 +583,7 @@ export default function AdminRiwayatLaporanPage() {
       <main className="flex-1 overflow-y-auto px-4 py-5 sm:p-6 md:p-8">
         <div className="mx-auto max-w-6xl space-y-5">
           {/* Banner Informasi Hak Akses Admin */}
-          <div className="bg-gradient-to-r from-[#7A0C0C] to-[#9E1B1B] rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          {/* <div className="bg-gradient-to-r from-[#7A0C0C] to-[#9E1B1B] rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-xs border border-white/20 shrink-0">
                 <ShieldCheck className="w-6 h-6 text-amber-300" />
@@ -605,7 +605,7 @@ export default function AdminRiwayatLaporanPage() {
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Sinkronkan Data</span>
             </button>
-          </div>
+          </div> */}
 
           {/* Banner Error Koneksi / Gagal Memuat */}
           {fetchError && (

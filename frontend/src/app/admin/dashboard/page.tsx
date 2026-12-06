@@ -4,7 +4,6 @@ import React, { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import { AdminStatusBadge } from "@/components/AdminStatusBadge";
-import { PriorityScoreBadge } from "@/components/priority/PriorityScoreBadge";
 import PeriodFilter from "@/components/PeriodFilter";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
@@ -14,7 +13,6 @@ import {
   type LaporanGroupDetail,
   type LaporanGroupMember,
 } from "@/lib/api";
-import type { PriorityLevel, SeverityLevel } from "@/lib/priorityApi";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import {
   loadSeenReportIds,
@@ -61,7 +59,6 @@ import {
   Send,
   Layers,
   Users,
-  ShieldAlert,
   Eye,
 } from "lucide-react";
 
@@ -91,7 +88,6 @@ const MONTH_NAMES: Record<string, string> = {
 
 const REPORT_TABLE_COLUMNS = [
   { label: "ID", alignRight: false },
-  { label: "Prioritas", alignRight: false },
   { label: "Tanggal", alignRight: false },
   { label: "Pelapor", alignRight: false },
   { label: "Lokasi & Fasilitas", alignRight: false },
@@ -101,7 +97,6 @@ const REPORT_TABLE_COLUMNS = [
 
 const WR2_REPORT_TABLE_COLUMNS = [
   { label: "ID", alignRight: false },
-  { label: "Prioritas", alignRight: false },
   { label: "Tanggal", alignRight: false },
   { label: "Pelapor", alignRight: false },
   { label: "Kategori Laporan", alignRight: false },
@@ -125,10 +120,6 @@ export interface ReportItem {
   kampus: string;
   deskripsi: string;
   status: StatusLaporan;
-  prioritas: "Tinggi" | "Sedang" | "Rendah";
-  priorityScore: number;
-  priorityLevel: PriorityLevel;
-  severityLevel: SeverityLevel;
   jumlahFoto: number;
   hasFoto: boolean;
   updatedKey: string;
@@ -264,66 +255,6 @@ function normalizeToDashboardStatus(val?: string | null): StatusLaporan {
   if (s.includes("proses") || s.includes("kerja")) return "Diproses";
   if (s.includes("verifikasi")) return "Diverifikasi";
   return "Terkirim";
-}
-
-function resolvePrioritas(
-  tingkat?: string,
-  skala?: number,
-  priorityLevel?: string | null,
-  isGroupEscalated?: boolean
-): "Tinggi" | "Sedang" | "Rendah" {
-  if (isGroupEscalated) {
-    return "Tinggi";
-  }
-  const pl = (priorityLevel || "").toLowerCase();
-  if (pl === "kritis" || pl === "tinggi") return "Tinggi";
-  if (pl === "sedang") return "Sedang";
-  if (pl === "rendah") return "Rendah";
-
-  const t = (tingkat || "").toLowerCase();
-  if (t === "berat" || t === "sangat tinggi" || (skala !== undefined && skala >= 3)) {
-    return "Tinggi";
-  }
-  if (t === "sedang" || (skala !== undefined && skala === 2)) {
-    return "Sedang";
-  }
-  return "Rendah";
-}
-
-function normalizePriorityLevel(
-  rawLevel?: string | null,
-  score?: number,
-  isGroupEscalated?: boolean
-): PriorityLevel {
-  if (isGroupEscalated) return "kritis";
-  const normalized = (rawLevel || "").toLowerCase();
-  if (
-    normalized === "kritis" ||
-    normalized === "tinggi" ||
-    normalized === "sedang" ||
-    normalized === "rendah"
-  ) {
-    return normalized;
-  }
-  if (typeof score === "number") {
-    if (score >= 81) return "kritis";
-    if (score >= 61) return "tinggi";
-    if (score >= 31) return "sedang";
-    return "rendah";
-  }
-  return "sedang";
-}
-
-function normalizeSeverityLevel(
-  rawSeverity?: string | null,
-  isGroupEscalated?: boolean
-): SeverityLevel {
-  if (isGroupEscalated) return "berat";
-  const normalized = (rawSeverity || "").toLowerCase();
-  if (normalized === "berat" || normalized === "sedang" || normalized === "ringan") {
-    return normalized;
-  }
-  return "sedang";
 }
 
 function formatDateTimeId(dateStr?: string | null): string {
@@ -733,29 +664,6 @@ export default function AdminDashboardPage() {
           ? item.group_member_ids.map((id) => Number(id)).filter((id) => id > 0)
           : [idRaw];
 
-        const fallbackScore = isGroupEscalated
-          ? 100
-          : item.skala_keparahan && item.skala_keparahan >= 4
-            ? 75
-            : item.skala_keparahan === 3
-              ? 60
-              : item.skala_keparahan === 2
-                ? 45
-                : 25;
-        const priorityScore =
-          typeof item.priority_score === "number" && Number.isFinite(item.priority_score)
-            ? item.priority_score
-            : fallbackScore;
-        const priorityLevel = normalizePriorityLevel(
-          item.priority_level,
-          priorityScore,
-          isGroupEscalated
-        );
-        const severityLevel = normalizeSeverityLevel(
-          item.severity_level,
-          isGroupEscalated
-        );
-
         const cachedGroupMembers =
           cached && cached.updatedKey === updatedKey && cached.groupDetail?.members
             ? cached.groupDetail.members
@@ -776,15 +684,6 @@ export default function AdminDashboardPage() {
           kampus,
           deskripsi: item.deskripsi || "-",
           status,
-          prioritas: resolvePrioritas(
-            item.tingkat_keparahan,
-            item.skala_keparahan,
-            priorityLevel,
-            isGroupEscalated
-          ),
-          priorityScore,
-          priorityLevel,
-          severityLevel,
           jumlahFoto: fotoList.length,
           hasFoto,
           updatedKey,
@@ -976,19 +875,6 @@ export default function AdminDashboardPage() {
       );
       const isGroupEscalated =
         primary.isGroupEscalated || sortedMembers.some((m) => m.isGroupEscalated);
-      const maxPriorityScore = Math.max(
-        ...sortedMembers.map((m) => m.priorityScore),
-        isGroupEscalated ? 100 : 0
-      );
-      const effectivePriorityLevel = normalizePriorityLevel(
-        primary.priorityLevel,
-        maxPriorityScore,
-        isGroupEscalated
-      );
-      const effectiveSeverityLevel = normalizeSeverityLevel(
-        primary.severityLevel,
-        isGroupEscalated
-      );
 
       const fallbackMembers: LaporanGroupMember[] = sortedMembers.map((m) => ({
         id_laporan: m.idRaw,
@@ -1018,29 +904,14 @@ export default function AdminDashboardPage() {
         groupMemberCount: memberCount,
         groupUniqueReporters: uniqueReporters,
         isGroupEscalated,
-        priorityScore: maxPriorityScore,
-        priorityLevel: effectivePriorityLevel,
-        severityLevel: effectiveSeverityLevel,
-        prioritas: resolvePrioritas(
-          undefined,
-          undefined,
-          effectivePriorityLevel,
-          isGroupEscalated
-        ),
         groupMemberIds: mergedMemberIds,
         groupMembers,
         groupSearchIndex: sortedMembers.map((m) => m.groupSearchIndex).join(" "),
       });
     }
 
-    // Urutkan laporan tereskalasi / prioritas tertinggi di atas, lalu terbaru
+    // Urutkan laporan terbaru di atas
     return collapsed.sort((a, b) => {
-      if (a.isGroupEscalated !== b.isGroupEscalated) {
-        return a.isGroupEscalated ? -1 : 1;
-      }
-      if (a.priorityScore !== b.priorityScore) {
-        return b.priorityScore - a.priorityScore;
-      }
       const dateCmp = `${b.tanggal} ${b.waktu}`.localeCompare(`${a.tanggal} ${a.waktu}`);
       if (dateCmp !== 0) return dateCmp;
       return b.idRaw - a.idRaw;
@@ -1853,10 +1724,6 @@ export default function AdminDashboardPage() {
                           const isUnread =
                             report.status === "Terkirim" &&
                             !seenReportIds.has(report.idRaw);
-                          const isTopPriority =
-                            report.isGroupEscalated ||
-                            report.priorityLevel === "kritis" ||
-                            report.severityLevel === "berat";
 
                           return (
                           <tr
@@ -1864,9 +1731,7 @@ export default function AdminDashboardPage() {
                             className={`transition-colors group ${
                               isUnread
                                 ? "bg-blue-50/35 hover:bg-blue-50/65"
-                                : isTopPriority
-                                  ? "bg-red-50/30 hover:bg-red-50/65"
-                                  : "hover:bg-gray-50/80"
+                                : "hover:bg-gray-50/80"
                             }`}
                           >
                             {/* Kolom ID */}
@@ -1874,9 +1739,7 @@ export default function AdminDashboardPage() {
                               className={`px-5 py-4 align-top whitespace-nowrap ${
                                 isUnread
                                   ? "border-l-[3px] border-l-[#3B82F6] pl-[17px]"
-                                  : isTopPriority
-                                    ? "border-l-[3px] border-l-red-500 pl-[17px]"
-                                    : ""
+                                  : ""
                               }`}
                             >
                               <div className="flex items-center gap-2">
@@ -1898,21 +1761,6 @@ export default function AdminDashboardPage() {
                                   Baru
                                 </span>
                               )}
-                            </td>
-
-                            {/* Kolom Prioritas */}
-                            <td className="px-5 py-4 align-top whitespace-nowrap">
-                              <div className="space-y-1">
-                                <PriorityScoreBadge
-                                  score={report.priorityScore}
-                                  level={report.priorityLevel}
-                                />
-                                {report.isGroupEscalated && (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#7A0C0C] text-white">
-                                    Eskalasi ({report.groupUniqueReporters} Pelapor)
-                                  </span>
-                                )}
-                              </div>
                             </td>
 
                             {/* Kolom Tanggal */}
@@ -1969,16 +1817,8 @@ export default function AdminDashboardPage() {
                               {report.groupMemberCount > 1 && (
                                 <div className="flex flex-wrap items-center gap-1.5 mt-2">
                                   <span
-                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                                      report.isGroupEscalated
-                                        ? "bg-red-50 text-red-700 border-red-200"
-                                        : "bg-amber-50 text-amber-800 border-amber-200"
-                                    }`}
-                                    title={
-                                      report.isGroupEscalated
-                                        ? `Eskalasi otomatis (${report.groupUniqueReporters} pelapor berbeda)`
-                                        : `${report.groupMemberCount} laporan serupa tergabung (${report.groupUniqueReporters} pelapor berbeda)`
-                                    }
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-800 border-amber-200"
+                                    title={`${report.groupMemberCount} laporan serupa tergabung (${report.groupUniqueReporters} pelapor berbeda)`}
                                   >
                                     <Layers className="w-3 h-3 shrink-0" />
                                     <span>{report.groupMemberCount} Laporan Serupa</span>
@@ -2016,10 +1856,6 @@ export default function AdminDashboardPage() {
                       const isUnread =
                         report.status === "Terkirim" &&
                         !seenReportIds.has(report.idRaw);
-                      const isTopPriority =
-                        report.isGroupEscalated ||
-                        report.priorityLevel === "kritis" ||
-                        report.severityLevel === "berat";
 
                       return (
                       <div
@@ -2027,12 +1863,10 @@ export default function AdminDashboardPage() {
                         className={`p-4 space-y-3 transition-colors ${
                           isUnread
                             ? "bg-blue-50/35 hover:bg-blue-50/60 border-l-[3px] border-l-[#3B82F6]"
-                            : isTopPriority
-                              ? "bg-red-50/30 hover:bg-red-50/60 border-l-[3px] border-l-red-500"
-                              : "hover:bg-gray-50/70"
+                            : "hover:bg-gray-50/70"
                         }`}
                       >
-                        {/* Header Card: Tiket, Prioritas & Status */}
+                        {/* Header Card: Tiket & Status */}
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -2048,11 +1882,6 @@ export default function AdminDashboardPage() {
                               <span className="font-mono text-xs font-bold text-[#7A0C0C]">
                                 {report.id}
                               </span>
-                              <PriorityScoreBadge
-                                score={report.priorityScore}
-                                level={report.priorityLevel}
-                                size="sm"
-                              />
                               {isUnread && (
                                 <span className="text-[10px] font-semibold text-[#3B82F6] bg-blue-100/70 px-1.5 py-0.5 rounded-md">
                                   Baru
@@ -2080,21 +1909,10 @@ export default function AdminDashboardPage() {
 
                         {report.groupMemberCount > 1 && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                report.isGroupEscalated
-                                  ? "bg-red-50 text-red-700 border-red-200"
-                                  : "bg-amber-50 text-amber-800 border-amber-200"
-                              }`}
-                            >
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-800 border-amber-200">
                               <Layers className="w-3 h-3 shrink-0" />
                               <span>{report.groupMemberCount} Laporan Serupa</span>
                             </span>
-                            {report.isGroupEscalated && (
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#7A0C0C] text-white">
-                                Eskalasi ({report.groupUniqueReporters} Pelapor)
-                              </span>
-                            )}
                           </div>
                         )}
 
@@ -2244,13 +2062,7 @@ export default function AdminDashboardPage() {
                           #{selectedReport.id}
                         </span>
                         {selectedReport.groupMemberCount > 1 && (
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                              selectedReport.isGroupEscalated
-                                ? "bg-red-50 text-red-700 border-red-200"
-                                : "bg-amber-50 text-amber-800 border-amber-200"
-                            }`}
-                          >
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-800 border-amber-200">
                             <Layers className="w-3 h-3 shrink-0" />
                             <span>{selectedReport.groupMemberCount} Laporan Serupa</span>
                           </span>
@@ -2309,34 +2121,12 @@ export default function AdminDashboardPage() {
                       <span className="text-slate-600">
                         {selectedReport.groupUniqueReporters} pelapor berbeda
                       </span>
-                      {selectedReport.isGroupEscalated && (
-                        <span className="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-bold">
-                          Eskalasi Otomatis
-                        </span>
-                      )}
                     </div>
                   </div>
                 )}
 
                 {/* Konten Modal Scrollable */}
                 <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm">
-                  {/* Banner Eskalasi Otomatis untuk Grup (>= 3 pelapor berbeda) */}
-                  {selectedReport.groupMemberCount > 1 && selectedReport.isGroupEscalated && (
-                    <div className="px-4 py-3 bg-red-50/85 border border-red-200 rounded-2xl flex items-start gap-2.5 text-xs text-red-900">
-                      <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                      <div className="space-y-0.5">
-                        <p className="font-bold">
-                          Prioritas Dieskalasi Otomatis ke Tingkat Kritis (Skor {selectedReport.priorityScore})
-                        </p>
-                        <p className="text-red-800/90 leading-relaxed">
-                          Tercatat <strong>{selectedReport.groupUniqueReporters} pelapor berbeda</strong>{" "}
-                          ({selectedReport.groupMemberCount} laporan serupa) melaporkan masalah fisik yang sama.
-                          Perubahan status pada tiket utama otomatis disinkronkan ke seluruh anggota grup.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
                   {detailTab === "grup" && selectedReport.groupMemberCount > 1 ? (
                     /* Daftar Seluruh Anggota Grup */
                     <div className="space-y-3">
@@ -2495,25 +2285,13 @@ export default function AdminDashboardPage() {
                     </div>
                   ) : (
                     <>
-                      {/* Status & Prioritas Banner */}
+                      {/* Status Banner */}
                       <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200/60 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-gray-500 font-medium">
-                              Status:
-                            </span>
-                            {getStatusBadge(selectedReport.status)}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-gray-500 font-medium">
-                              Prioritas:
-                            </span>
-                            <PriorityScoreBadge
-                              score={selectedReport.priorityScore}
-                              level={selectedReport.priorityLevel}
-                              size="sm"
-                            />
-                          </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs text-gray-500 font-medium">
+                            Status:
+                          </span>
+                          {getStatusBadge(selectedReport.status)}
                         </div>
 
                         {selectedReport.groupMemberCount > 1 && (
