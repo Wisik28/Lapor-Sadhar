@@ -2,6 +2,7 @@
 
 import { FormEvent, MouseEvent, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -12,15 +13,16 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  LogOut,
   Mail,
   Pencil,
   Save,
   Send,
   ShieldCheck,
+  Tags,
   UserRound,
   X,
 } from "lucide-react";
-import AdminNavbar from "@/components/AdminNavbar";
 import { authApi, UserSession } from "@/lib/api";
 import { getCurrentAuthUser, updateAuthSessionUser } from "@/lib/auth";
 import { getAdminHomeRoute, isReadOnlyAdmin } from "@/lib/admin-positions";
@@ -38,7 +40,9 @@ const OTP_CODE_REGEX = /^\d{6}$/;
 const MIN_ADMIN_PASSWORD_LENGTH = 12;
 
 export default function AdminAccountPage() {
+  const router = useRouter();
   const [user, setUser] = useState<UserSession | null>(() => getCurrentAuthUser("admin"));
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
 
   // Mode baca (default) vs mode edit in-place
   const [isEditing, setIsEditing] = useState(false);
@@ -436,19 +440,26 @@ export default function AdminAccountPage() {
   const isEmailCodeReady =
     Boolean(emailCodeSentFor) && emailCodeSentFor === trimmedEmail;
 
+  const readOnly = isReadOnlyAdmin(user);
   const backHref = getAdminHomeRoute(user);
-  const backLabel = isReadOnlyAdmin(user)
+  const backLabel = readOnly
     ? "Kembali ke Prioritas"
     : "Kembali ke Dashboard";
 
-  return (
-    <div className="min-h-[100dvh] sm:min-h-screen bg-slate-50">
-      <AdminNavbar
-        adminName={user?.nama}
-        adminRole={user?.jabatan_label || user?.role_detail || "Administrator"}
-      />
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await authApi.adminLogout();
+      router.replace("/admin/login");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
-      <main className="mx-auto max-w-3xl px-3 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
+  return (
+    <div className="flex-1 w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
+      <main className="mx-auto w-full max-w-3xl px-3 py-4 pb-[max(2rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-8">
         <div className="mb-4 sm:mb-5 flex items-center justify-between gap-2">
           <Link
             href={backHref}
@@ -961,6 +972,38 @@ export default function AdminAccountPage() {
               </div>
             </div>
           </form>
+        </section>
+
+        {/* Aksi Tambahan: Kata Kunci Keparahan & Keluar Akun */}
+        <section
+          aria-label="Aksi Akun Admin"
+          className={`mt-4 sm:mt-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 sm:px-7 sm:py-4 shadow-xs ${
+            readOnly ? "sm:justify-end" : "sm:justify-between"
+          }`}
+        >
+          {!readOnly && (
+            <Link
+              href="/admin/kata-kunci"
+              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition hover:border-[#7A0C0C]/40 hover:bg-[#7A0C0C]/5 hover:text-[#7A0C0C] cursor-pointer"
+            >
+              <Tags className="h-4 w-4" />
+              <span>Kata Kunci Keparahan</span>
+            </Link>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            disabled={isLoggingOut || isSaving}
+            className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-5 py-2 text-xs sm:text-sm font-semibold text-rose-700 transition hover:bg-rose-100 hover:border-rose-300 disabled:opacity-60 cursor-pointer"
+          >
+            {isLoggingOut ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <LogOut className="h-4 w-4" />
+            )}
+            <span>{isLoggingOut ? "Keluar..." : "Keluar Akun"}</span>
+          </button>
         </section>
       </main>
 

@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import AdminNavbar from "@/components/AdminNavbar";
 import {
   DeleteRejectedReportModal,
   type DeleteRejectedReportTarget,
@@ -554,10 +553,8 @@ export default function AdminRiwayatLaporanPage() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#F3F4F6] font-sans text-slate-800 flex flex-col">
-      <AdminNavbar adminName={adminUser.nama} adminRole={adminUser.role} />
-
-      <main className="flex-1 overflow-y-auto px-4 py-5 sm:p-6 md:p-8">
+    <div className="flex-1 w-full bg-[#F8F9FA] font-sans antialiased text-slate-800 flex flex-col">
+      <main className="flex-1 px-4 py-5 sm:p-6 md:p-8">
         <div className="mx-auto max-w-6xl space-y-5">
           {/* Banner Informasi Hak Akses Admin */}
           {/* <div className="bg-gradient-to-r from-[#7A0C0C] to-[#9E1B1B] rounded-2xl p-4 sm:p-5 text-white shadow-md flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -766,9 +763,6 @@ export default function AdminRiwayatLaporanPage() {
                     <th className="px-4 py-3.5 whitespace-nowrap">Pelapor & ID</th>
                     <th className="px-4 py-3.5">Judul & Lokasi Kejadian</th>
                     <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                      Unit/Kategori
-                    </th>
-                    <th className="px-4 py-3.5 whitespace-nowrap text-center">
                       Status
                     </th>
                     <th className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -779,14 +773,14 @@ export default function AdminRiwayatLaporanPage() {
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-slate-400">
+                      <td colSpan={4} className="py-12 text-center text-slate-400">
                         <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#7A0C0C]" />
                         Memuat data riwayat laporan seluruh kampus...
                       </td>
                     </tr>
                   ) : paginatedData.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-12 text-center text-slate-400">
+                      <td colSpan={4} className="py-12 text-center text-slate-400">
                         {archivedLaporanList.length === 0
                           ? "Belum ada riwayat laporan yang berstatus Selesai atau Ditolak."
                           : "Tidak ditemukan riwayat laporan yang sesuai filter."}
@@ -810,22 +804,9 @@ export default function AdminRiwayatLaporanPage() {
                           <p className="font-bold text-slate-900 line-clamp-1 text-xs sm:text-sm">
                             {lap.deskripsi}
                           </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
-                            <span className="shrink-0 text-red-500">📍</span>
+                          <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">                         
                             <span className="truncate">{lap.lokasi}</span>
                           </p>
-                        </td>
-                        <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                          <span
-                            className={`inline-block px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
-                              lap.kategori_laporan === "Fasilitas"
-                                ? "bg-blue-50 text-blue-700 border-blue-200"
-                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                            }`}
-                          >
-                            {lap.kategori_laporan} (
-                            {lap.kategori_laporan === "Fasilitas" ? "BPS" : "BLU"})
-                          </span>
                         </td>
                         <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
                           {renderStatusBadge(

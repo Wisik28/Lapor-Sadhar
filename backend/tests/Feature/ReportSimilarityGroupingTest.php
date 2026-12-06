@@ -730,7 +730,36 @@ class ReportSimilarityGroupingTest extends TestCase
         $this->assertSame($lap1->group_id, $lap2->group_id);
         $this->assertSame($lap1->group_id, $lap3->group_id);
 
-        // Endpoint Dashboard Aktif (/api/admin/laporan?grouped=1) harus mengirim 1 baris representatif + prioritas + metadata grup
+        // Endpoint Dashboard Utama (raw individual: tanpa grouping & tanpa perhitungan prioritas)
+        $rawDashboardRes = $this->withToken($blu1Token)
+            ->getJson('/api/admin/laporan?include_foto=0&include_grouping=0&include_priority=0')
+            ->assertOk();
+
+        $rawRows = $rawDashboardRes->json('data');
+        $this->assertCount(3, $rawRows, 'Dashboard utama harus menampilkan setiap laporan secara individual tanpa grouping.');
+        $this->assertArrayNotHasKey('priority_score', $rawRows[0]);
+        $this->assertArrayNotHasKey('priority_level', $rawRows[0]);
+        $this->assertArrayNotHasKey('group_id', $rawRows[0]);
+        $this->assertArrayNotHasKey('is_grouped', $rawRows[0]);
+
+        $rawDetailRes = $this->withToken($blu1Token)
+            ->getJson("/api/admin/laporan/{$lap1->id_laporan}?include_grouping=0&include_priority=0")
+            ->assertOk();
+        $this->assertArrayNotHasKey('priority_score', $rawDetailRes->json('data'));
+        $this->assertArrayNotHasKey('group', $rawDetailRes->json('data'));
+
+        // Endpoint Dashboard Prioritas (/api/admin/priority/reports) tetap menampilkan grup & prioritas
+        $priorityRes = $this->withToken($blu1Token)
+            ->getJson('/api/admin/priority/reports')
+            ->assertOk();
+        $priorityRows = $priorityRes->json('data');
+        $this->assertCount(1, $priorityRows);
+        $this->assertTrue($priorityRows[0]['is_grouped']);
+        $this->assertSame(3, $priorityRows[0]['group_member_count']);
+        $this->assertSame(100, $priorityRows[0]['priority_score']);
+        $this->assertSame('kritis', $priorityRows[0]['priority_level']);
+
+        // Endpoint opsional (/api/admin/laporan?grouped=1) tetap backward-compatible
         $dashboardRes = $this->withToken($blu1Token)
             ->getJson('/api/admin/laporan?include_foto=0&grouped=1')
             ->assertOk();
