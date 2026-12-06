@@ -87,30 +87,6 @@ function formatTanggalKejadian(rawDate?: string | null): string {
   });
 }
 
-function isNotificationFromToday(
-  isoDate?: string | null,
-  nowMs: number = Date.now()
-): boolean {
-  if (!isoDate) return false;
-  const parsed = new Date(isoDate);
-  if (Number.isNaN(parsed.getTime())) return false;
-
-  const today = new Date(nowMs);
-  return (
-    parsed.getFullYear() === today.getFullYear() &&
-    parsed.getMonth() === today.getMonth() &&
-    parsed.getDate() === today.getDate()
-  );
-}
-
-function isNotificationVisible(
-  item: AdminNotificationItem,
-  nowMs: number = Date.now()
-): boolean {
-  if (!item.is_read) return true;
-  return isNotificationFromToday(item.created_at, nowMs);
-}
-
 export default function AdminNotificationBell({
   isReadOnly = false,
 }: AdminNotificationBellProps) {
@@ -125,7 +101,6 @@ export default function AdminNotificationBell({
   const ringTimerRef = useRef<number | null>(null);
 
   const [isOpen, setIsOpen] = useState(false);
-  const [filterTab, setFilterTab] = useState<"semua" | "belum_dibaca">("semua");
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -177,7 +152,7 @@ export default function AdminNotificationBell({
 
       try {
         const result = await adminNotificationApi.getList({
-          limit: 40,
+          unread_only: true,
           etag: options?.force ? null : etagRef.current,
           signal: controller.signal,
         });
@@ -185,9 +160,10 @@ export default function AdminNotificationBell({
         if (controller.signal.aborted) return;
 
         if (!result.not_modified) {
+          const unreadItems = result.data.filter((item) => !item.is_read);
           etagRef.current = result.etag ?? null;
           setNowTick(Date.now());
-          setNotifications(result.data);
+          setNotifications(unreadItems);
           setUnreadCount(result.unread_count);
           setError("");
 
@@ -196,8 +172,8 @@ export default function AdminNotificationBell({
             initializedRef.current &&
             result.latest_id > latestIdRef.current
           ) {
-            const newestUnread = result.data.find(
-              (item) => item.id > latestIdRef.current && !item.is_read
+            const newestUnread = unreadItems.find(
+              (item) => item.id > latestIdRef.current
             );
             if (newestUnread) {
               showLiveToast(newestUnread);
@@ -350,17 +326,10 @@ export default function AdminNotificationBell({
     };
   }, [isOpen]);
 
-  const visibleNotifications = useMemo(
-    () => notifications.filter((item) => isNotificationVisible(item, nowTick)),
-    [notifications, nowTick]
+  const unreadNotifications = useMemo(
+    () => notifications.filter((item) => !item.is_read),
+    [notifications]
   );
-
-  const displayedNotifications = useMemo(() => {
-    if (filterTab === "belum_dibaca") {
-      return visibleNotifications.filter((item) => !item.is_read);
-    }
-    return visibleNotifications;
-  }, [visibleNotifications, filterTab]);
 
   const resolveDetailRoute = useCallback(
     (idLaporan: number) => {
@@ -376,19 +345,10 @@ export default function AdminNotificationBell({
       if (item.is_read) return;
 
       setMarkingId(item.id);
-      const nowMs = Date.now();
-      const readAtNow = new Date(nowMs).toISOString();
-      setNowTick(nowMs);
+      setNowTick(Date.now());
 
-      // Pembaruan optimistis: jika bukan notifikasi hari ini langsung hilang dari daftar;
-      // jika hari ini cukup berubah status menjadi sudah dibaca dan tetap tampil di tab "Semua".
-      setNotifications((prev) =>
-        prev
-          .map((n) =>
-            n.id === item.id ? { ...n, is_read: true, read_at: readAtNow } : n
-          )
-          .filter((n) => isNotificationVisible(n, nowMs))
-      );
+      // Pembaruan optimistis: laporan yang sudah dibaca langsung dihapus dari daftar notifikasi.
+      setNotifications((prev) => prev.filter((n) => n.id !== item.id));
       setUnreadCount((prev) => Math.max(0, prev - 1));
       etagRef.current = null;
 
@@ -415,18 +375,10 @@ export default function AdminNotificationBell({
     if (unreadCount === 0 || markingAll) return;
 
     setMarkingAll(true);
-    const nowMs = Date.now();
-    const readAtNow = new Date(nowMs).toISOString();
-    setNowTick(nowMs);
+    setNowTick(Date.now());
 
-    // Notifikasi dari hari sebelumnya langsung disembunyikan; notifikasi hari ini tetap tampil sebagai sudah dibaca.
-    setNotifications((prev) =>
-      prev
-        .map((n) =>
-          n.is_read ? n : { ...n, is_read: true, read_at: readAtNow }
-        )
-        .filter((n) => isNotificationVisible(n, nowMs))
-    );
+    // Seluruh laporan yang sudah dibaca tidak ditampilkan lagi pada fitur notifikasi.
+    setNotifications([]);
     setUnreadCount(0);
     etagRef.current = null;
 
@@ -563,32 +515,11 @@ export default function AdminNotificationBell({
               </div>
             </div>
 
-            {/* Filter Tab & Aksi Tandai Semua Dibaca */}
+            {/* Label Belum Dibaca & Aksi Tandai Semua Dibaca */}
             <div className="px-4 py-2 border-b border-slate-100 bg-white flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setFilterTab("semua")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                    filterTab === "semua"
-                      ? "bg-[#7A0C0C] text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
-                  }`}
-                >
-                  Semua ({visibleNotifications.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFilterTab("belum_dibaca")}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
-                    filterTab === "belum_dibaca"
-                      ? "bg-[#7A0C0C] text-white"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
-                  }`}
-                >
-                  Belum Dibaca ({unreadCount})
-                </button>
-              </div>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#7A0C0C] text-white">
+                Belum Dibaca ({unreadCount})
+              </span>
 
               {unreadCount > 0 && (
                 <button
@@ -621,30 +552,28 @@ export default function AdminNotificationBell({
               </div>
             )}
 
-            {/* Daftar Notifikasi */}
+            {/* Daftar Notifikasi (Hanya Laporan Belum Dibaca) */}
             <div className="max-h-[min(65vh,420px)] overflow-y-auto bg-slate-50/75">
-              {loading && visibleNotifications.length === 0 ? (
+              {loading && unreadNotifications.length === 0 ? (
                 <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-400 bg-white">
                   <Loader2 className="w-5 h-5 animate-spin text-[#7A0C0C]" />
                   <p className="text-xs font-medium">Memuat notifikasi...</p>
                 </div>
-              ) : displayedNotifications.length === 0 ? (
+              ) : unreadNotifications.length === 0 ? (
                 <div className="py-10 px-6 flex flex-col items-center justify-center text-center gap-2 bg-white">
                   <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
                     <Bell className="w-5 h-5" />
                   </div>
                   <p className="text-xs font-bold text-slate-700">
-                    {filterTab === "belum_dibaca"
-                      ? "Semua notifikasi sudah dibaca"
-                      : "Belum ada notifikasi aktif"}
+                    Semua laporan sudah dibaca
                   </p>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Notifikasi akan muncul otomatis saat pelapor mengirim laporan baru atau merevisi pengajuan.
+                    Tidak ada laporan yang belum dibaca saat ini. Notifikasi akan muncul otomatis saat pelapor mengirim laporan baru atau merevisi pengajuan.
                   </p>
                 </div>
               ) : (
                 <div className="p-2.5 space-y-2.5">
-                  {displayedNotifications.map((item) => {
+                  {unreadNotifications.map((item) => {
                     const isRevision = item.jenis_aktivitas === "revisi_laporan";
                     const lokasiDisplay = [item.lokasi_kampus, item.lokasi]
                       .filter(Boolean)
@@ -663,11 +592,7 @@ export default function AdminNotificationBell({
                             handleOpenNotification(item);
                           }
                         }}
-                        className={`p-3.5 rounded-xl border shadow-2xs transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C] ${
-                          item.is_read
-                            ? "bg-white border-slate-300/90 hover:border-slate-400 hover:bg-slate-50/80"
-                            : "bg-red-50/55 border-red-300/90 hover:border-red-400 hover:bg-red-50/80"
-                        }`}
+                        className="p-3.5 rounded-xl border shadow-2xs transition-all cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C] bg-red-50/55 border-red-300/90 hover:border-red-400 hover:bg-red-50/80"
                       >
                       <div className="flex items-start gap-3">
                         {/* Ikon Jenis Aktivitas */}
@@ -709,22 +634,14 @@ export default function AdminNotificationBell({
                               )}
                             </div>
 
-                            {!item.is_read && (
-                              <span
-                                title="Belum dibaca"
-                                className="w-2 h-2 rounded-full bg-[#7A0C0C] shrink-0"
-                              />
-                            )}
+                            <span
+                              title="Belum dibaca"
+                              className="w-2 h-2 rounded-full bg-[#7A0C0C] shrink-0"
+                            />
                           </div>
 
                           {/* Baris 2: Informasi Laporan */}
-                          <p
-                            className={`text-xs leading-snug line-clamp-2 ${
-                              item.is_read
-                                ? "text-slate-600 font-normal"
-                                : "text-slate-900 font-semibold"
-                            }`}
-                          >
+                          <p className="text-xs leading-snug line-clamp-2 text-slate-900 font-semibold">
                             {item.pesan}
                           </p>
 
@@ -772,24 +689,22 @@ export default function AdminNotificationBell({
                             </div>
 
                             <div className="flex items-center gap-2 ml-auto">
-                              {!item.is_read && (
-                                <button
-                                  type="button"
-                                  disabled={markingId === item.id}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    void handleMarkAsRead(item);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-[#7A0C0C]/40 hover:text-[#7A0C0C] text-[10px] font-semibold text-slate-600 transition-colors cursor-pointer disabled:opacity-50"
-                                >
-                                  {markingId === item.id ? (
-                                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                                  ) : (
-                                    <Check className="w-2.5 h-2.5" />
-                                  )}
-                                  <span>Tandai dibaca</span>
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                disabled={markingId === item.id}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleMarkAsRead(item);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-[#7A0C0C]/40 hover:text-[#7A0C0C] text-[10px] font-semibold text-slate-600 transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {markingId === item.id ? (
+                                  <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-2.5 h-2.5" />
+                                )}
+                                <span>Tandai dibaca</span>
+                              </button>
                             </div>
                           </div>
                         </div>

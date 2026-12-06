@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import PeriodFilter from "@/components/PeriodFilter";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
+import { useAuth } from "@/context/AuthContext";
+import { isReadOnlyAdmin } from "@/lib/admin-positions";
 import { adminLaporanApi } from "@/lib/api";
+import { getCurrentAuthUser } from "@/lib/auth";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
@@ -413,7 +415,14 @@ function TrenLineChart({ data }: { data: BulanData[] }) {
 // ─── Halaman Utama ─────────────────────────────────────────────────────────────
 
 export default function AdminRekapPage() {
-  const router = useRouter();
+  const { user: contextUser } = useAuth();
+  const [storedAdminUser] = useState(() => getCurrentAuthUser("admin"));
+  const adminUser = contextUser?.role === "Admin" ? contextUser : storedAdminUser;
+  const canViewLaporanPerLokasi = useMemo(
+    () => isReadOnlyAdmin(adminUser),
+    [adminUser]
+  );
+
   const [selectedMonth, setSelectedMonth] = useState("Semua");
   const [selectedYear, setSelectedYear]   = useState("2026");
   const [rekapData, setRekapData]         = useState<RekapData | null>(null);
@@ -425,10 +434,24 @@ export default function AdminRekapPage() {
   const [showAllLokasi, setShowAllLokasi] = useState(false);
   const [showAllLaporan, setShowAllLaporan] = useState(false);
   const [expandedReportId, setExpandedReportId] = useState<number | null>(null);
+  const filterVersionRef = useRef(0);
+
+  const handleMonthChange = useCallback((month: string) => {
+    filterVersionRef.current += 1;
+    setExportError(null);
+    setSelectedMonth(month);
+  }, []);
+
+  const handleYearChange = useCallback((year: string) => {
+    filterVersionRef.current += 1;
+    setExportError(null);
+    setSelectedYear(year);
+  }, []);
 
   const fetchRekap = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setExportError(null);
     setShowAllLaporan(false);
     setExpandedReportId(null);
     try {
@@ -567,6 +590,7 @@ export default function AdminRekapPage() {
   const categoryTotal = d ? (d.per_kategori.Fasilitas + d.per_kategori.Kebersihan) || 1 : 1;
 
   const handleExport = async (format: "pdf" | "excel") => {
+    const requestFilterVersion = filterVersionRef.current;
     setExporting(format);
     setExportError(null);
     try {
@@ -748,7 +772,9 @@ export default function AdminRekapPage() {
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
     } catch (err: unknown) {
-      setExportError(err instanceof Error ? err.message : "Gagal mengekspor laporan.");
+      if (filterVersionRef.current === requestFilterVersion) {
+        setExportError(err instanceof Error ? err.message : "Gagal mengekspor laporan.");
+      }
     } finally {
       setExporting(null);
     }
@@ -765,8 +791,8 @@ export default function AdminRekapPage() {
             <PeriodFilter
               selectedMonth={selectedMonth}
               selectedYear={selectedYear}
-              onMonthChange={setSelectedMonth}
-              onYearChange={setSelectedYear}
+              onMonthChange={handleMonthChange}
+              onYearChange={handleYearChange}
             />
             <button onClick={fetchRekap} disabled={loading}
               className="w-7 h-7 flex items-center justify-center rounded-lg text-gray-400 hover:text-[#7A0C0C] hover:bg-red-50 transition-colors">
@@ -930,10 +956,15 @@ export default function AdminRekapPage() {
               </div>
             </section>
 
-            {/* ═══ ROW 3 — LOKASI + LAPORAN TERBARU ════════════════════════════ */}
-            <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* ═══ ROW 3 — LOKASI (WR II / Kepala BPS / Kepala BLU) + LAPORAN TERBARU ═══ */}
+            <section
+              className={`grid grid-cols-1 gap-4 ${
+                canViewLaporanPerLokasi ? "lg:grid-cols-2" : ""
+              }`}
+            >
 
-              {/* Laporan Berdasarkan Lokasi Top 5 / Semua */}
+              {/* Laporan Berdasarkan Lokasi Top 5 / Semua (khusus WR II, Kepala BPS, dan Kepala BLU) */}
+              {canViewLaporanPerLokasi && (
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs hover:shadow-sm transition-all duration-300 p-5 flex flex-col justify-between">
                 <div>
                   <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
@@ -1008,6 +1039,7 @@ export default function AdminRekapPage() {
                   )}
                 </button>
               </div>
+              )}
 
               {/* Laporan Rekap / Terbaru */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs hover:shadow-sm transition-all duration-300 p-5 flex flex-col justify-between">

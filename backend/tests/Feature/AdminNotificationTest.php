@@ -196,27 +196,41 @@ class AdminNotificationTest extends TestCase
             ->assertJsonPath('unread_count', 1)
             ->assertJsonPath('data.is_read', true);
 
-        // ETag harus berubah setelah status baca diperbarui
+        // ETag harus berubah setelah status baca diperbarui dan notifikasi yang sudah dibaca langsung tidak ditampilkan
         $afterSingleRead = $this->withToken($blu3Token)
             ->withHeader('If-None-Match', (string) $etag)
             ->getJson('/api/admin/notifications')
             ->assertOk()
-            ->assertJsonPath('unread_count', 1);
+            ->assertJsonPath('unread_count', 1)
+            ->assertJsonPath('visible_count', 1)
+            ->assertJsonCount(1, 'data');
 
+        $this->assertNotContains(
+            $bluNotificationId,
+            array_column($afterSingleRead->json('data'), 'id')
+        );
         $this->assertNotSame($etag, $afterSingleRead->headers->get('ETag'));
 
-        // Tandai semua sebagai sudah dibaca
+        // Tandai semua sebagai sudah dibaca -> daftar notifikasi langsung kosong
         $this->withToken($blu3Token)
             ->patchJson('/api/admin/notifications/read-all')
             ->assertOk()
             ->assertJsonPath('unread_count', 0)
             ->assertJsonPath('updated_count', 1);
 
+        $this->withToken($blu3Token)
+            ->getJson('/api/admin/notifications')
+            ->assertOk()
+            ->assertJsonPath('unread_count', 0)
+            ->assertJsonPath('visible_count', 0)
+            ->assertJsonCount(0, 'data');
+
         // WR II tetap memiliki 2 notifikasi belum dibaca (terisolasi per admin)
         $this->withToken($wr2Token)
             ->getJson('/api/admin/notifications')
             ->assertOk()
-            ->assertJsonPath('unread_count', 2);
+            ->assertJsonPath('unread_count', 2)
+            ->assertJsonCount(2, 'data');
     }
 
     public function test_deleting_laporan_cascades_related_admin_notifications(): void
@@ -252,14 +266,14 @@ class AdminNotificationTest extends TestCase
             ->assertJsonCount(0, 'data');
     }
 
-    public function test_notification_visibility_keeps_all_unread_and_hides_read_before_today_in_local_timezone(): void
+    public function test_notification_visibility_shows_only_unread_and_hides_all_read_notifications(): void
     {
         $this->app->make(AdminSeeder::class)->run();
         [$nim, $userToken] = $this->createUserWithToken('235314704', 'Fajar Nugroho');
         [$bps1, $bps1Token] = $this->createAdminWithToken('kepala_bagian_bps_1');
+        [, $kepalaBpsToken] = $this->createAdminWithToken('kepala_bps');
+        [, $wr2Token] = $this->createAdminWithToken('wakil_rektor_ii');
 
-        // Simulasikan waktu lokal 2026-12-06 01:00 WIB (= 2026-12-05 18:00 UTC)
-        // Awal hari lokal WIB adalah 2026-12-06 00:00 WIB (= 2026-12-05 17:00 UTC)
         Carbon::setTestNow(Carbon::parse('2026-12-05 18:00:00', 'UTC'));
 
         try {
@@ -276,7 +290,28 @@ class AdminNotificationTest extends TestCase
 
             $laporanId = (int) $created->json('data.id_laporan');
 
-            // Hapus notifikasi auto-create untuk admin BPS 1 agar kita bisa menyusun skenario tanggal secara presisi
+            // Kepala Biro BPS & WR II juga tidak boleh lagi melihat notifikasi setelah ditandai dibaca
+            foreach ([$kepalaBpsToken, $wr2Token] as $roleToken) {
+                $this->withToken($roleToken)
+                    ->getJson('/api/admin/notifications')
+                    ->assertOk()
+                    ->assertJsonPath('unread_count', 1)
+                    ->assertJsonCount(1, 'data');
+
+                $this->withToken($roleToken)
+                    ->patchJson('/api/admin/notifications/read-all')
+                    ->assertOk()
+                    ->assertJsonPath('unread_count', 0);
+
+                $this->withToken($roleToken)
+                    ->getJson('/api/admin/notifications')
+                    ->assertOk()
+                    ->assertJsonPath('unread_count', 0)
+                    ->assertJsonPath('visible_count', 0)
+                    ->assertJsonCount(0, 'data');
+            }
+
+            // Susun skenario campuran unread & read (lama dan hari ini) pada admin BPS 1
             AdminNotification::where('admin_id', $bps1->admin_id)->delete();
 
             // 1. Belum dibaca dari 2 hari lalu -> HARUS tetap tampil
@@ -299,7 +334,7 @@ class AdminNotificationTest extends TestCase
                 'updated_at' => Carbon::parse('2026-12-03 10:00:00', 'UTC'),
             ]);
 
-            // 2. Sudah dibaca kemarin malam WIB (2026-12-05 23:30 WIB = 2026-12-05 16:30 UTC) -> HARUS tersembunyi
+            // 2. Sudah dibaca kemarin -> HARUS tersembunyi
             $yesterdayRead = AdminNotification::create([
                 'admin_id'         => $bps1->admin_id,
                 'id_laporan'       => $laporanId,
@@ -319,7 +354,7 @@ class AdminNotificationTest extends TestCase
                 'updated_at' => Carbon::parse('2026-12-05 16:40:00', 'UTC'),
             ]);
 
-            // 3. Sudah dibaca hari ini WIB (2026-12-06 00:30 WIB = 2026-12-05 17:30 UTC) -> HARUS tetap tampil
+            // 3. Sudah dibaca hari ini -> HARUS tersembunyi juga
             $todayRead = AdminNotification::create([
                 'admin_id'         => $bps1->admin_id,
                 'id_laporan'       => $laporanId,
@@ -339,7 +374,7 @@ class AdminNotificationTest extends TestCase
                 'updated_at' => Carbon::parse('2026-12-05 17:35:00', 'UTC'),
             ]);
 
-            // 4. Belum dibaca hari ini WIB -> HARUS tampil
+            // 4. Belum dibaca hari ini -> HARUS tampil
             $todayUnread = AdminNotification::create([
                 'admin_id'         => $bps1->admin_id,
                 'id_laporan'       => $laporanId,
@@ -359,71 +394,56 @@ class AdminNotificationTest extends TestCase
                 'updated_at' => Carbon::parse('2026-12-05 17:45:00', 'UTC'),
             ]);
 
-            // Verifikasi daftar awal: 3 item tampil (oldUnread + todayRead + todayUnread), unread_count = 2
+            // Verifikasi daftar awal: hanya 2 item belum dibaca (oldUnread + todayUnread) yang tampil
             $initialRes = $this->withToken($bps1Token)
-                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->getJson('/api/admin/notifications')
                 ->assertOk()
                 ->assertJsonPath('unread_count', 2)
-                ->assertJsonPath('visible_count', 3);
+                ->assertJsonPath('visible_count', 2)
+                ->assertJsonCount(2, 'data');
 
             $returnedIds = array_column($initialRes->json('data'), 'id');
             $this->assertEqualsCanonicalizing(
-                [$oldUnread->id, $todayRead->id, $todayUnread->id],
+                [$oldUnread->id, $todayUnread->id],
                 $returnedIds
             );
             $this->assertNotContains($yesterdayRead->id, $returnedIds);
+            $this->assertNotContains($todayRead->id, $returnedIds);
 
-            // Tandai dibaca notifikasi lama (oldUnread) -> langsung hilang dari daftar
+            // Tandai dibaca notifikasi lama (oldUnread) -> langsung hilang, tersisa todayUnread saja
             $this->withToken($bps1Token)
                 ->patchJson("/api/admin/notifications/{$oldUnread->id}/read")
                 ->assertOk()
                 ->assertJsonPath('unread_count', 1);
 
             $afterOldRead = $this->withToken($bps1Token)
-                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->getJson('/api/admin/notifications')
                 ->assertOk()
                 ->assertJsonPath('unread_count', 1)
-                ->assertJsonPath('visible_count', 2);
+                ->assertJsonPath('visible_count', 1)
+                ->assertJsonCount(1, 'data');
 
-            $this->assertEqualsCanonicalizing(
-                [$todayRead->id, $todayUnread->id],
+            $this->assertSame(
+                [$todayUnread->id],
                 array_column($afterOldRead->json('data'), 'id')
             );
+            $etagBeforeReadAll = (string) $afterOldRead->headers->get('ETag');
 
-            // Tandai semua dibaca -> notifikasi hari ini tetap tampil (2), unread_count = 0
+            // Tandai semua dibaca -> seluruh notifikasi langsung tersembunyi (0 tampil, unread_count = 0)
             $this->withToken($bps1Token)
                 ->patchJson('/api/admin/notifications/read-all')
                 ->assertOk()
                 ->assertJsonPath('unread_count', 0);
 
             $afterAllRead = $this->withToken($bps1Token)
-                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
-                ->assertOk()
-                ->assertJsonPath('unread_count', 0)
-                ->assertJsonPath('visible_count', 2);
-
-            $etagToday = (string) $afterAllRead->headers->get('ETag');
-            $this->assertEqualsCanonicalizing(
-                [$todayRead->id, $todayUnread->id],
-                array_column($afterAllRead->json('data'), 'id')
-            );
-
-            // Saat berganti hari berikutnya (2026-12-07 00:05 WIB = 2026-12-06 17:05 UTC),
-            // ETag otomatis berubah dan seluruh notifikasi sudah dibaca hari sebelumnya disembunyikan
-            Carbon::setTestNow(Carbon::parse('2026-12-06 17:05:00', 'UTC'));
-            AdminSession::where('admin_id', $bps1->admin_id)->update([
-                'expires_at' => now()->addHours(8),
-            ]);
-
-            $nextDayRes = $this->withToken($bps1Token)
-                ->withHeader('If-None-Match', $etagToday)
-                ->getJson('/api/admin/notifications?tz=Asia/Jakarta')
+                ->withHeader('If-None-Match', $etagBeforeReadAll)
+                ->getJson('/api/admin/notifications')
                 ->assertOk()
                 ->assertJsonPath('unread_count', 0)
                 ->assertJsonPath('visible_count', 0)
                 ->assertJsonCount(0, 'data');
 
-            $this->assertNotSame($etagToday, $nextDayRes->headers->get('ETag'));
+            $this->assertNotSame($etagBeforeReadAll, $afterAllRead->headers->get('ETag'));
         } finally {
             Carbon::setTestNow();
         }

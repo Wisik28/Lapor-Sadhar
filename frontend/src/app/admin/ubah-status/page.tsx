@@ -23,10 +23,9 @@ import {
   Layers,
   Loader2,
   Lock,
-  MapPin,
   MessageSquare,
   RefreshCw,
-  Save,
+  SquareCheck,
   Trash2,
   User,
   X,
@@ -949,8 +948,6 @@ function UbahStatusLaporanContent() {
       laporanTerpilih.id_laporan === requestedReportId
   );
 
-  const activeStatusBadge = getStatusBadgeStyle(statusSekarang);
-
   const lokasiLengkap = useMemo(() => {
     if (!laporanTerpilih) return "-";
     const lokasi = (laporanTerpilih.lokasi || "").trim();
@@ -966,88 +963,78 @@ function UbahStatusLaporanContent() {
   }
 
   return (
-    <div className="flex-1 w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
-      <main
-        className={`mx-auto w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-8 ${
-          isDirectReportMode ? "max-w-5xl space-y-5" : "max-w-7xl space-y-6"
-        }`}
-      >
-        {/* ════════════════════════════════════════════════════════════════
-            HEADER HALAMAN (RINGKAS, TEGAS & PROPORSIONAL)
-        ════════════════════════════════════════════════════════════════ */}
-        {isDirectReportMode ? (
-          <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-200/80 pb-4">
-            <div className="min-w-0 space-y-2">
+    <div className="flex-1 w-full bg-[#FAFAFA] text-[#1A1415] flex flex-col font-sans antialiased">
+      {/* ════════════════════════════════════════════════════════════════
+          1. HEADER BANNER (FULL-WIDTH DEEP MAROON DI BAWAH NAVBAR)
+      ════════════════════════════════════════════════════════════════ */}
+      <header className="relative w-full overflow-hidden bg-[#6E0D14] text-white">
+        {/* Aksen Garis Geometris Tipis di Sisi Kanan */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
+          <div className="absolute -top-12 right-[18%] h-40 w-40 rotate-12 border border-white/10" />
+          <div className="absolute -bottom-16 right-[8%] h-48 w-56 -rotate-6 border border-white/10" />
+          <div className="absolute top-6 right-[30%] h-32 w-32 rotate-45 border border-white/[0.07]" />
+        </div>
+
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-end sm:justify-between sm:px-6 sm:py-7 lg:px-8">
+          {isDirectReportMode ? (
+            <div className="min-w-0 space-y-2.5">
               <button
                 type="button"
                 onClick={() => router.push("/admin/dashboard")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 shadow-2xs transition hover:border-[#7A0C0C]/30 hover:text-[#7A0C0C] cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-medium text-white/85 transition-colors hover:text-white cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Kembali ke Dashboard</span>
               </button>
 
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-white leading-tight">
                   Tindak Lanjut Laporan #{formatReportCode(requestedReportId)}
                 </h1>
                 {isDirectReportReady && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${activeStatusBadge.badge}`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${activeStatusBadge.dot}`}
-                    />
-                    {STATUS_LABEL[statusSekarang]}
+                  <span className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1 text-xs font-bold text-[#6E0D14]">
+                    <span className="h-2 w-2 rounded-full bg-[#6E0D14]" />
+                    <span>{STATUS_LABEL[statusSekarang]}</span>
                   </span>
                 )}
               </div>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => void muatLaporan()}
-                disabled={loading}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 text-slate-400 ${loading ? "animate-spin" : ""}`}
-                />
-                <span>{loading ? "Memuat..." : "Muat Ulang"}</span>
-              </button>
-            </div>
-          </header>
-        ) : (
-          <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b border-slate-200/80 pb-4">
-            <div className="space-y-2">
+          ) : (
+            <div className="min-w-0 space-y-2.5">
               <button
                 type="button"
                 onClick={() => router.push("/admin/dashboard")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600 shadow-2xs transition hover:border-[#7A0C0C]/30 hover:text-[#7A0C0C] cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-medium text-white/85 transition-colors hover:text-white cursor-pointer"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Kembali ke Dashboard</span>
               </button>
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              <h1 className="text-2xl sm:text-[28px] font-extrabold tracking-tight text-white leading-tight">
                 Semua Daftar Laporan
               </h1>
             </div>
+          )}
 
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => void muatLaporan()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg border border-white/60 bg-transparent px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 text-slate-400 ${loading ? "animate-spin" : ""}`}
+                className={`h-4 w-4 text-white ${loading ? "animate-spin" : ""}`}
               />
               <span>{loading ? "Memuat..." : "Muat Ulang"}</span>
             </button>
-          </header>
-        )}
+          </div>
+        </div>
+      </header>
 
+      <main className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-7 lg:px-8 space-y-6">
         {/* Alert Error & Info */}
         <div ref={errorBannerRef}>
           {error && (
@@ -1063,17 +1050,17 @@ function UbahStatusLaporanContent() {
         {sukses && (
           <div
             role="status"
-            className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-800"
+            className="flex items-center justify-between gap-3 rounded-xl border border-[#6E0D14]/30 bg-[#F6ECEC] px-4 py-3 text-xs sm:text-sm text-[#6E0D14]"
           >
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-              <span className="font-medium">{sukses}</span>
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#6E0D14]" />
+              <span className="font-semibold">{sukses}</span>
             </div>
             <button
               type="button"
               onClick={() => setSukses("")}
               aria-label="Tutup pesan sukses"
-              className="rounded-lg p-1 text-emerald-600 hover:bg-emerald-100 cursor-pointer"
+              className="rounded-lg p-1 text-[#6E0D14] hover:bg-[#6E0D14]/10 cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1414,24 +1401,24 @@ function UbahStatusLaporanContent() {
             MODE TINDAK LANJUT LAPORAN (/admin/ubah-status?id=...)
         ════════════════════════════════════════════════════════════════ */}
         {isDirectReportMode && (
-          <div className="space-y-5">
+          <div className="space-y-6">
             {!isDirectReportReady ? (
               loading || loadedRequestedReportId !== requestedReportId ? (
-                <div className="flex min-h-60 flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-2xs">
-                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C]" />
-                  <p className="mt-3 text-sm font-semibold text-slate-600">
+                <div className="flex min-h-60 flex-col items-center justify-center rounded-xl border border-[#E5E0E0] bg-white p-8 text-center">
+                  <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#F2E6E7] border-t-[#6E0D14]" />
+                  <p className="mt-3 text-sm font-semibold text-[#524A4B]">
                     Memuat detail laporan #{formatReportCode(requestedReportId)}
                     ...
                   </p>
                 </div>
               ) : (
-                <div className="flex min-h-60 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center">
-                  <h2 className="text-base font-bold text-slate-800">
+                <div className="flex min-h-60 flex-col items-center justify-center rounded-xl border border-dashed border-[#D6C7C8] bg-white p-8 text-center">
+                  <h2 className="text-base font-bold text-[#1A1415]">
                     {deletedReportId === requestedReportId
                       ? `Laporan #${formatReportCode(requestedReportId)} Telah Dihapus`
                       : `Laporan #${formatReportCode(requestedReportId)} Tidak Tersedia`}
                   </h2>
-                  <p className="mt-2 max-w-md text-sm leading-6 text-slate-500">
+                  <p className="mt-2 max-w-md text-sm leading-6 text-[#524A4B]">
                     {deletedReportId === requestedReportId
                       ? "Laporan berstatus Ditolak ini telah dihapus permanen dari sistem."
                       : "Laporan tidak ditemukan atau tidak berada dalam cakupan wilayah kelola Anda."}
@@ -1440,7 +1427,7 @@ function UbahStatusLaporanContent() {
                     <button
                       type="button"
                       onClick={() => router.push("/admin/dashboard")}
-                      className="rounded-xl bg-[#7A0C0C] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#600909] cursor-pointer"
+                      className="rounded-xl bg-[#6E0D14] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition hover:bg-[#590A10] cursor-pointer"
                     >
                       Kembali ke Dashboard
                     </button>
@@ -1450,223 +1437,255 @@ function UbahStatusLaporanContent() {
             ) : (
               laporanTerpilih && (
                 <>
-                  {/* ── 1. SATU CARD UTAMA DETAIL LAPORAN ── */}
-                  <section
-                    aria-label="Detail Informasi Laporan"
-                    className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
-                  >
-                    {/* Info Sinkronisasi Grup Laporan Serupa (bila tergabung dalam grup) */}
-                    {(laporanTerpilih.group_member_count ?? 1) > 1 && (
-                      <div className="flex items-start gap-2.5 border-b border-amber-200/80 bg-amber-50/80 px-5 py-3 text-xs text-amber-900 sm:px-6">
-                        <Layers className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
-                        <p className="leading-relaxed">
-                          Tergabung dalam grup{" "}
-                          <strong>
-                            {laporanTerpilih.group_member_count} laporan serupa
-                          </strong>{" "}
-                          ({laporanTerpilih.group_unique_reporters ?? 1} pelapor
-                          berbeda). Pembaruan status dan catatan akan{" "}
-                          <strong>otomatis disinkronkan</strong> ke seluruh
-                          laporan dalam grup ini.
-                        </p>
-                      </div>
-                    )}
+                  {/* ── 2. SECTION ATAS: GRID ASIMETRIS 2 KOLOM (8 / 4) ── */}
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    {/* Kolom Kiri (8): Informasi Pelapor & Kejadian + Deskripsi Laporan */}
+                    <div className="flex flex-col gap-6 lg:col-span-8">
+                      {/* Kartu 1: Informasi Pelapor & Informasi Kejadian */}
+                      <section
+                        aria-label="Informasi Pelapor dan Kejadian"
+                        className="overflow-hidden rounded-xl border border-[#E5E0E0] bg-white"
+                      >
+                        {/* Info Sinkronisasi Grup Laporan Serupa (bila tergabung dalam grup) */}
+                        {(laporanTerpilih.group_member_count ?? 1) > 1 && (
+                          <div className="flex items-start gap-2.5 border-b border-[#E8D6D7] bg-[#F6ECEC] px-6 py-3 text-xs text-[#1A1415]">
+                            <Layers className="mt-0.5 h-4 w-4 shrink-0 text-[#6E0D14]" />
+                            <p className="leading-relaxed">
+                              Tergabung dalam grup{" "}
+                              <strong className="text-[#6E0D14]">
+                                {laporanTerpilih.group_member_count} laporan
+                                serupa
+                              </strong>{" "}
+                              ({laporanTerpilih.group_unique_reporters ?? 1}{" "}
+                              pelapor berbeda). Pembaruan status dan catatan
+                              akan{" "}
+                              <strong className="text-[#1A1415]">
+                                otomatis disinkronkan
+                              </strong>{" "}
+                              ke seluruh laporan dalam grup ini.
+                            </p>
+                          </div>
+                        )}
 
-                    {/* Grid 2 Kolom: Informasi Pelapor | Informasi Kejadian */}
-                    <div className="grid grid-cols-1 divide-y divide-slate-100 bg-slate-50/45 md:grid-cols-2 md:divide-x md:divide-y-0">
-                      {/* Kolom Kiri: Informasi Pelapor */}
-                      <div className="p-5 sm:p-6">
+                        <div className="grid grid-cols-1 divide-y divide-[#E5E0E0] md:grid-cols-2 md:divide-x md:divide-y-0">
+                          {/* Kiri: INFORMASI PELAPOR */}
+                          <div className="p-6">
+                            <div className="mb-4 flex items-center gap-2">
+                              <User className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
+                              <h2 className="text-[13px] font-extrabold uppercase tracking-wider text-[#1A1415]">
+                                Informasi Pelapor
+                              </h2>
+                            </div>
+
+                            <dl className="divide-y divide-[#EFEAEA] text-sm">
+                              <div className="flex items-baseline justify-between gap-4 pb-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  Nama Pelapor
+                                </dt>
+                                <dd className="text-right font-bold text-[#1A1415] break-words">
+                                  {laporanTerpilih.nama_pelapor || "-"}
+                                </dd>
+                              </div>
+
+                              <div className="flex items-baseline justify-between gap-4 py-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  {getReporterIdentityLabel(
+                                    laporanTerpilih.nim
+                                  )}
+                                </dt>
+                                <dd className="text-right font-bold text-[#1A1415] break-all">
+                                  {laporanTerpilih.nim || "-"}
+                                </dd>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-4 pt-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  Kategori Laporan
+                                </dt>
+                                <dd className="text-right">
+                                  <span className="inline-flex items-center rounded-full bg-[#F2E6E7] px-3 py-1 text-xs font-bold text-[#6E0D14]">
+                                    {laporanTerpilih.kategori_laporan ||
+                                      "Fasilitas"}
+                                  </span>
+                                </dd>
+                              </div>
+                            </dl>
+                          </div>
+
+                          {/* Kanan: INFORMASI KEJADIAN */}
+                          <div className="p-6">
+                            <div className="mb-4 flex items-center gap-2">
+                              <Calendar className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
+                              <h2 className="text-[13px] font-extrabold uppercase tracking-wider text-[#1A1415]">
+                                Informasi Kejadian
+                              </h2>
+                            </div>
+
+                            <dl className="divide-y divide-[#EFEAEA] text-sm">
+                              <div className="flex items-baseline justify-between gap-4 pb-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  Tanggal Kejadian
+                                </dt>
+                                <dd className="text-right font-bold text-[#1A1415]">
+                                  {formatTanggal(
+                                    laporanTerpilih.tanggal_kejadian
+                                  )}
+                                </dd>
+                              </div>
+
+                              <div className="flex items-baseline justify-between gap-4 py-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  Tanggal Laporan
+                                </dt>
+                                <dd className="text-right font-bold text-[#1A1415]">
+                                  {formatTanggal(laporanTerpilih.tanggal_buat)}
+                                </dd>
+                              </div>
+
+                              <div className="flex items-start justify-between gap-4 pt-3.5">
+                                <dt className="shrink-0 text-[#524A4B]">
+                                  Lokasi Kejadian
+                                </dt>
+                                <dd className="max-w-[260px] text-right font-bold leading-snug text-[#1A1415] break-words">
+                                  {lokasiLengkap}
+                                </dd>
+                              </div>
+                            </dl>
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* Kartu 2: Deskripsi Laporan (aksen garis kiri Deep Maroon) */}
+                      <section
+                        aria-label="Deskripsi Laporan"
+                        className="rounded-xl border border-[#E5E0E0] border-l-4 border-l-[#6E0D14] bg-white p-6"
+                      >
                         <div className="mb-3.5 flex items-center gap-2">
-                          <User className="h-3.5 w-3.5 text-[#7A0C0C]" />
-                          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                            Informasi Pelapor
+                          <FileText className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
+                          <h2 className="text-[13px] font-extrabold uppercase tracking-wider text-[#1A1415]">
+                            Deskripsi Laporan
                           </h2>
                         </div>
-
-                        <dl className="space-y-3 text-sm">
-                          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                            <dt className="text-xs font-medium text-slate-500 shrink-0">
-                              Nama Pelapor
-                            </dt>
-                            <dd className="font-semibold text-slate-900 sm:text-right break-words">
-                              {laporanTerpilih.nama_pelapor || "-"}
-                            </dd>
-                          </div>
-
-                          <div className="flex flex-col gap-0.5 border-t border-slate-200/60 pt-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                            <dt className="text-xs font-medium text-slate-500 shrink-0">
-                              {getReporterIdentityLabel(laporanTerpilih.nim)}
-                            </dt>
-                            <dd className="font-mono text-xs sm:text-sm font-semibold text-slate-900 sm:text-right break-all">
-                              {laporanTerpilih.nim || "-"}
-                            </dd>
-                          </div>
-
-                          <div className="flex flex-col gap-0.5 border-t border-slate-200/60 pt-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-                            <dt className="text-xs font-medium text-slate-500 shrink-0">
-                              Kategori Laporan
-                            </dt>
-                            <dd className="sm:text-right">
-                              <span
-                                className={`inline-flex items-center rounded-md px-2 py-0.5 text-xs font-semibold ${
-                                  (laporanTerpilih.kategori_laporan || "")
-                                    .toLowerCase()
-                                    .includes("kebersihan")
-                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200/80"
-                                    : "bg-blue-50 text-blue-700 border border-blue-200/80"
-                                }`}
-                              >
-                                {laporanTerpilih.kategori_laporan ||
-                                  "Fasilitas"}
-                              </span>
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
-
-                      {/* Kolom Kanan: Informasi Kejadian */}
-                      <div className="p-5 sm:p-6">
-                        <div className="mb-3.5 flex items-center gap-2">
-                          <Calendar className="h-3.5 w-3.5 text-[#7A0C0C]" />
-                          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                            Informasi Kejadian
-                          </h2>
+                        <div className="rounded-lg border border-[#E8D6D7] bg-[#F6ECEC]/70 p-4 text-sm leading-relaxed text-[#1A1415] whitespace-pre-wrap">
+                          {laporanTerpilih.deskripsi || "Tidak ada deskripsi."}
                         </div>
-
-                        <dl className="space-y-3 text-sm">
-                          <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                            <dt className="text-xs font-medium text-slate-500 shrink-0">
-                              Tanggal Kejadian
-                            </dt>
-                            <dd className="font-semibold text-slate-900 sm:text-right">
-                              {formatTanggal(laporanTerpilih.tanggal_kejadian)}
-                            </dd>
-                          </div>
-
-                          <div className="flex flex-col gap-0.5 border-t border-slate-200/60 pt-2.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                            <dt className="text-xs font-medium text-slate-500 shrink-0">
-                              Tanggal Laporan
-                            </dt>
-                            <dd className="font-semibold text-slate-900 sm:text-right">
-                              {formatTanggal(laporanTerpilih.tanggal_buat)}
-                            </dd>
-                          </div>
-
-                          <div className="flex flex-col gap-0.5 border-t border-slate-200/60 pt-2.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                            <dt className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 shrink-0">
-                              <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                              <span>Lokasi Kejadian</span>
-                            </dt>
-                            <dd className="font-semibold text-slate-900 sm:text-right break-words">
-                              {lokasiLengkap}
-                            </dd>
-                          </div>
-                        </dl>
-                      </div>
+                      </section>
                     </div>
 
-                    {/* Deskripsi Laporan */}
-                    <div className="border-t border-slate-100 p-5 sm:p-6">
-                      <div className="mb-2.5 flex items-center gap-2">
-                        <FileText className="h-3.5 w-3.5 text-[#7A0C0C]" />
-                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Deskripsi Laporan
-                        </h2>
-                      </div>
-                      <div className="rounded-xl border border-slate-200/70 bg-slate-50/75 px-4 py-3.5 text-sm leading-7 text-slate-700 whitespace-pre-wrap">
-                        {laporanTerpilih.deskripsi || "Tidak ada deskripsi."}
-                      </div>
-                    </div>
-
-                    {/* Foto Bukti */}
-                    <div className="border-t border-slate-100 p-5 sm:p-6">
-                      <div className="mb-3 flex items-center justify-between gap-2">
+                    {/* Kolom Kanan (4): Kartu Foto Bukti */}
+                    <section
+                      aria-label="Foto Bukti Laporan"
+                      className="flex h-full flex-col rounded-xl border border-[#E5E0E0] bg-white p-6 lg:col-span-4"
+                    >
+                      <div>
                         <div className="flex items-center gap-2">
-                          <ImageIcon className="h-3.5 w-3.5 text-[#7A0C0C]" />
-                          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                          <ImageIcon className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
+                          <h2 className="text-[13px] font-extrabold uppercase tracking-wider text-[#1A1415]">
                             Foto Bukti
                           </h2>
                         </div>
-                        {fotoList.length > 0 && (
-                          <span className="text-xs font-medium text-slate-400">
-                            {fotoList.length} foto • klik untuk memperbesar
-                          </span>
-                        )}
+                        <p className="mt-1 text-xs text-[#524A4B]">
+                          {fotoList.length > 0
+                            ? `${fotoList.length} foto · klik untuk memperbesar`
+                            : "Tidak ada foto bukti"}
+                        </p>
                       </div>
 
                       {fotoList.length > 0 ? (
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-                          {fotoList.map((foto, index) => (
-                            <button
-                              key={`${foto}-${index}`}
-                              type="button"
-                              onClick={() => setActivePhotoIndex(index)}
-                              className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-slate-200 bg-slate-100 text-left transition hover:border-[#7A0C0C]/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#7A0C0C] cursor-pointer"
-                              title={`Lihat foto bukti ${index + 1} dalam ukuran penuh`}
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={getThumbnailFotoUrl(foto, 480)}
-                                alt={`Bukti laporan ${index + 1}`}
-                                loading="lazy"
-                                decoding="async"
-                                className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
-                                onError={(event) => {
-                                  event.currentTarget.style.display = "none";
-                                  const fallback =
-                                    event.currentTarget.nextElementSibling;
-                                  if (fallback instanceof HTMLElement)
-                                    fallback.style.display = "flex";
-                                }}
-                              />
-                              <div className="hidden h-full w-full items-center justify-center p-3 text-center text-xs font-medium text-red-700 bg-red-50/70">
-                                Foto tidak dapat dimuat
-                              </div>
-                              <div className="pointer-events-none absolute inset-0 flex items-end justify-end bg-gradient-to-t from-slate-900/45 via-transparent to-transparent p-2 opacity-80 transition group-hover:opacity-100">
-                                <span className="inline-flex items-center gap-1 rounded-md bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white">
-                                  <ZoomIn className="h-3 w-3" />
-                                  Perbesar
-                                </span>
-                              </div>
-                            </button>
-                          ))}
+                        <div className="mt-4 flex flex-1 flex-col">
+                          <button
+                            type="button"
+                            onClick={() => setActivePhotoIndex(0)}
+                            className="group relative flex-1 min-h-[250px] w-full overflow-hidden rounded-xl border border-[#E5E0E0] bg-[#F6ECEC]/40 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6E0D14] cursor-pointer"
+                            title="Lihat foto bukti 1 dalam ukuran penuh"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={getThumbnailFotoUrl(fotoList[0], 720)}
+                              alt="Bukti laporan 1"
+                              loading="lazy"
+                              decoding="async"
+                              className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              onError={(event) => {
+                                event.currentTarget.style.display = "none";
+                                const fallback =
+                                  event.currentTarget.nextElementSibling;
+                                if (fallback instanceof HTMLElement)
+                                  fallback.style.display = "flex";
+                              }}
+                            />
+                            <div className="hidden h-full w-full items-center justify-center bg-[#F6ECEC] p-4 text-center text-xs font-semibold text-[#6E0D14]">
+                              Foto tidak dapat dimuat
+                            </div>
+                            <span className="pointer-events-none absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-xs font-semibold text-white transition group-hover:bg-black/85">
+                              <ZoomIn className="h-3.5 w-3.5" />
+                              <span>Perbesar</span>
+                            </span>
+                          </button>
+
+                          {fotoList.length > 1 && (
+                            <div className="mt-3 grid grid-cols-4 gap-2">
+                              {fotoList.slice(1).map((foto, idx) => {
+                                const realIndex = idx + 1;
+                                return (
+                                  <button
+                                    key={`${foto}-${realIndex}`}
+                                    type="button"
+                                    onClick={() =>
+                                      setActivePhotoIndex(realIndex)
+                                    }
+                                    className="group relative aspect-square overflow-hidden rounded-lg border border-[#E5E0E0] bg-[#F6ECEC]/40 transition hover:border-[#6E0D14] cursor-pointer"
+                                    title={`Lihat foto bukti ${realIndex + 1} dalam ukuran penuh`}
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={getThumbnailFotoUrl(foto, 240)}
+                                      alt={`Bukti laporan ${realIndex + 1}`}
+                                      loading="lazy"
+                                      decoding="async"
+                                      className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+                                    />
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       ) : (
-                        <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-3 text-xs text-slate-500">
+                        <div className="mt-4 flex flex-1 min-h-[200px] items-center justify-center rounded-xl border border-dashed border-[#D6C7C8] bg-[#FAFAFA] p-6 text-center text-xs text-[#524A4B]">
                           Tidak ada foto bukti yang dilampirkan pada laporan
                           ini.
-                        </p>
+                        </div>
                       )}
-                    </div>
-                  </section>
+                    </section>
+                  </div>
 
-                  {/* ── 2. AREA BAWAH DESKTOP: TINDAK LANJUT (KIRI) & RIWAYAT STATUS (KANAN) ── */}
-                  <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-                    {/* Kolom Kiri (Utama): Section Tindak Lanjut / Ubah Status & Pindahkan Laporan */}
-                    <div className="space-y-5 lg:col-span-7">
+                  {/* ── 3. SECTION BAWAH: GRID PROPORSIONAL 2 KOLOM (8 / 4) ── */}
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+                    {/* Kolom Kiri (8): Kartu Tindak Lanjut & Ubah Status */}
                     <section
                       aria-label="Tindak Lanjut dan Ubah Status Laporan"
-                      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
+                      className="overflow-hidden rounded-xl border border-[#E5E0E0] border-t-4 border-t-[#6E0D14] bg-white lg:col-span-8"
                     >
-                      <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-6">
-                        <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                      <div className="border-b border-[#EFEAEA] px-6 py-5">
+                        <h2 className="text-lg font-extrabold tracking-tight text-[#1A1415]">
                           Tindak Lanjut &amp; Ubah Status
                         </h2>
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-1 text-sm text-[#524A4B]">
                           Tentukan tahapan penanganan laporan dan tuliskan
                           catatan tindak lanjut untuk pelapor.
                         </p>
                       </div>
 
                       {canEditTerpilih && statusSekarang === "Ditolak" ? (
-                        <div className="space-y-4 p-5 sm:p-6">
-                          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50/80 p-4 text-xs sm:text-sm text-red-800">
-                            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+                        <div className="space-y-4 p-6">
+                          <div className="flex items-start gap-3 rounded-xl border border-[#6E0D14]/30 bg-[#F6ECEC] p-4 text-xs sm:text-sm text-[#1A1415]">
+                            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#6E0D14]" />
                             <div className="space-y-1">
-                              <p className="font-semibold text-red-900">
+                              <p className="font-bold text-[#6E0D14]">
                                 Laporan Berstatus Ditolak
                               </p>
-                              <p className="leading-relaxed text-red-700">
+                              <p className="leading-relaxed text-[#4A4243]">
                                 Status laporan yang ditolak bersifat final dan
                                 tidak dapat diubah lagi. Jika diperlukan, Anda
                                 dapat menghapus laporan ini secara permanen.
@@ -1675,17 +1694,17 @@ function UbahStatusLaporanContent() {
                           </div>
 
                           {laporanTerpilih.pesan_tanggapan && (
-                            <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-4">
-                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="rounded-xl border border-[#E5E0E0] bg-[#FAFAFA] p-4">
+                              <p className="text-xs font-bold uppercase tracking-wide text-[#524A4B]">
                                 Alasan Penolakan Tersimpan
                               </p>
-                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-[#1A1415]">
                                 {laporanTerpilih.pesan_tanggapan}
                               </p>
                             </div>
                           )}
 
-                          <div className="flex justify-end border-t border-slate-100 pt-4">
+                          <div className="flex justify-end border-t border-[#EFEAEA] pt-4">
                             <button
                               type="button"
                               onClick={() =>
@@ -1695,7 +1714,7 @@ function UbahStatusLaporanContent() {
                                   lokasi: laporanTerpilih.lokasi,
                                 })
                               }
-                              className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-2xs transition hover:bg-red-700 cursor-pointer"
+                              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#6E0D14] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#590A10] cursor-pointer"
                             >
                               <Trash2 className="h-4 w-4" />
                               <span>Hapus Laporan</span>
@@ -1704,14 +1723,14 @@ function UbahStatusLaporanContent() {
                         </div>
                       ) : canEditTerpilih ? (
                         <>
-                          <div className="space-y-5 p-5 sm:p-6">
-                            {/* Pilihan Status (Segmented Selection Modern) */}
+                          <div className="space-y-6 p-6">
+                            {/* Pilih Status Penanganan (3 kolom x 2 baris) */}
                             <div>
-                              <div className="mb-2 flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-slate-700">
+                              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-[#1A1415]">
                                   Pilih Status Penanganan
                                 </span>
-                                <span className="text-[11px] text-slate-400">
+                                <span className="text-xs font-medium text-[#524A4B]">
                                   Mengikuti tahapan berurutan
                                 </span>
                               </div>
@@ -1719,14 +1738,13 @@ function UbahStatusLaporanContent() {
                               <div
                                 role="radiogroup"
                                 aria-label="Pilih status laporan"
-                                className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                                className="grid grid-cols-2 gap-3 sm:grid-cols-3"
                               >
                                 {STATUS_LIST.map((status) => {
                                   const diizinkan =
                                     pilihanStatus.includes(status);
                                   const dipilih = statusBaru === status;
                                   const isSaatIni = status === statusSekarang;
-                                  const isRejectOption = status === "Ditolak";
 
                                   return (
                                     <button
@@ -1739,38 +1757,45 @@ function UbahStatusLaporanContent() {
                                         setStatusBaru(status);
                                         setError("");
                                       }}
-                                      className={`relative flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition ${
+                                      className={`flex min-h-[64px] items-center justify-between gap-3 rounded-xl px-4 py-3 text-left transition-colors ${
                                         dipilih
-                                          ? isRejectOption
-                                            ? "border-red-500 bg-red-50/90 text-red-800 ring-1 ring-red-500/20"
-                                            : "border-[#7A0C0C] bg-[#7A0C0C]/[0.06] text-[#7A0C0C] ring-1 ring-[#7A0C0C]/20"
+                                          ? "border-[1.5px] border-[#6E0D14] bg-[#F6ECEC]/75 text-[#6E0D14]"
                                           : diizinkan
-                                            ? "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
-                                            : "border-slate-100 bg-slate-50/70 text-slate-400 cursor-not-allowed opacity-55"
+                                            ? "border border-[#DCD6D6] bg-white text-[#1A1415] hover:border-[#6E0D14]/60 hover:bg-[#F6ECEC]/30 cursor-pointer"
+                                            : "border border-[#F0ECEC] bg-[#F7F6F6] text-[#9E9798] opacity-60 cursor-not-allowed"
                                       }`}
                                     >
                                       <div className="min-w-0">
-                                        <span className="block truncate">
+                                        <span
+                                          className={`block truncate text-sm ${
+                                            dipilih
+                                              ? "font-bold text-[#6E0D14]"
+                                              : diizinkan
+                                                ? "font-bold text-[#1A1415]"
+                                                : "font-semibold text-[#9E9798]"
+                                          }`}
+                                        >
                                           {STATUS_LABEL[status]}
                                         </span>
                                         {isSaatIni && (
-                                          <span className="block text-[10px] font-medium text-slate-400">
-                                            Saat ini
+                                          <span className="mt-0.5 block text-xs font-medium text-[#524A4B]">
+                                            Saat Ini
                                           </span>
                                         )}
                                       </div>
 
                                       <span
-                                        className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border ${
+                                        aria-hidden="true"
+                                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
                                           dipilih
-                                            ? isRejectOption
-                                              ? "border-red-600 bg-red-600 text-white"
-                                              : "border-[#7A0C0C] bg-[#7A0C0C] text-white"
-                                            : "border-slate-300 bg-white"
+                                            ? "bg-[#6E0D14] text-white"
+                                            : diizinkan
+                                              ? "border border-[#CFC8C8] bg-white"
+                                              : "border border-[#DDD8D8] bg-transparent"
                                         }`}
                                       >
                                         {dipilih && (
-                                          <Check className="h-3 w-3 stroke-[2.5]" />
+                                          <Check className="h-3.5 w-3.5 stroke-[2.75]" />
                                         )}
                                       </span>
                                     </button>
@@ -1782,15 +1807,9 @@ function UbahStatusLaporanContent() {
                             {/* Indikator Perubahan Status */}
                             {(statusBaru === "Ditolak" ||
                               statusBaru !== statusSekarang) && (
-                              <div
-                                className={`flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
-                                  statusBaru === "Ditolak"
-                                    ? "border-red-200 bg-red-50/80 text-red-800"
-                                    : "border-amber-200 bg-amber-50/80 text-amber-800"
-                                }`}
-                              >
-                                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                                <span>
+                              <div className="flex items-start gap-2.5 rounded-xl border border-[#6E0D14]/30 bg-[#F6ECEC]/75 px-4 py-3 text-xs leading-relaxed text-[#6E0D14]">
+                                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#6E0D14]" />
+                                <span className="font-medium">
                                   {statusBaru === "Ditolak"
                                     ? "Alasan penolakan wajib diisi agar pelapor mengetahui penyebab laporan ditolak."
                                     : `Status akan diperbarui dari ${STATUS_LABEL[statusSekarang]} menjadi ${STATUS_LABEL[statusBaru]}.`}
@@ -1798,23 +1817,25 @@ function UbahStatusLaporanContent() {
                               </div>
                             )}
 
-                            {/* Catatan / Pesan Tanggapan */}
+                            {/* Catatan Tindak Lanjut */}
                             <div>
-                              <div className="mb-1.5 flex items-center justify-between gap-2">
+                              <div className="mb-2.5 flex items-center justify-between gap-2">
                                 <label
                                   htmlFor="pesanTanggapan"
-                                  className="text-xs font-semibold text-slate-700"
+                                  className="text-sm font-bold text-[#1A1415]"
                                 >
                                   Catatan Tindak Lanjut / Pesan Tanggapan
                                   {statusBaru === "Ditolak" ? (
-                                    <span className="ml-1 text-red-600">*</span>
+                                    <span className="ml-1 text-[#6E0D14]">
+                                      *
+                                    </span>
                                   ) : (
-                                    <span className="ml-1.5 font-normal text-slate-400">
+                                    <span className="ml-1.5 font-normal text-[#524A4B]">
                                       (Opsional)
                                     </span>
                                   )}
                                 </label>
-                                <span className="text-[11px] text-slate-400">
+                                <span className="text-xs font-medium text-[#524A4B]">
                                   {pesanTanggapan.length}/2000
                                 </span>
                               </div>
@@ -1833,13 +1854,13 @@ function UbahStatusLaporanContent() {
                                     ? "Tuliskan alasan penolakan laporan secara jelas..."
                                     : "Tuliskan hasil verifikasi, progres penanganan, atau keterangan tambahan untuk pelapor..."
                                 }
-                                className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-slate-800 placeholder:text-slate-400 outline-none transition focus:border-[#7A0C0C] focus:ring-2 focus:ring-[#7A0C0C]/15 disabled:bg-slate-50"
+                                className="w-full resize-y rounded-xl border border-[#D8D0D0] bg-white px-4 py-3 text-sm leading-relaxed text-[#1A1415] placeholder:text-[#6E6566] outline-none transition-colors focus:border-[#6E0D14] focus:ring-2 focus:ring-[#6E0D14]/15 disabled:bg-[#FAFAFA]"
                               />
                             </div>
                           </div>
 
                           {/* Footer Tombol Aksi Utama */}
-                          <div className="flex flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end sm:px-6">
+                          <div className="flex flex-col-reverse gap-3 border-t border-[#EFEAEA] bg-[#FAFAFA]/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
                             {adaPerubahanForm && (
                               <button
                                 type="button"
@@ -1852,7 +1873,7 @@ function UbahStatusLaporanContent() {
                                   setError("");
                                   setSukses("");
                                 }}
-                                className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+                                className="min-h-[44px] rounded-xl border border-[#CFC8C8] bg-white px-4 py-2.5 text-sm font-semibold text-[#1A1415] transition-colors hover:bg-[#F6ECEC]/50 disabled:opacity-50 cursor-pointer"
                               >
                                 Batalkan
                               </button>
@@ -1862,12 +1883,12 @@ function UbahStatusLaporanContent() {
                               type="button"
                               disabled={menyimpan || !adaPerubahanForm}
                               onClick={handleMintaKonfirmasiSimpan}
-                              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#7A0C0C] px-5 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs transition hover:bg-[#600909] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
+                              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#6E0D14] px-6 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#590A10] disabled:cursor-not-allowed disabled:opacity-55 cursor-pointer"
                             >
                               {menyimpan ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />
                               ) : (
-                                <Save className="h-4 w-4" />
+                                <SquareCheck className="h-4 w-4" />
                               )}
                               <span>
                                 {menyimpan
@@ -1878,23 +1899,28 @@ function UbahStatusLaporanContent() {
                           </div>
                         </>
                       ) : (
-                        <div className="space-y-4 p-5 sm:p-6">
-                          <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs sm:text-sm text-slate-600">
-                            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+                        <div className="space-y-4 p-6">
+                          <div className="flex items-start gap-3 rounded-xl border border-[#E5E0E0] bg-[#FAFAFA] p-4 text-xs sm:text-sm text-[#524A4B]">
+                            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#6E0D14]" />
                             <span>
-                              Role Anda (<strong>{adminRole}</strong>) hanya
-                              memiliki hak akses untuk{" "}
-                              <strong>melihat laporan ini</strong> dan tidak
-                              dapat mengubah statusnya.
+                              Role Anda (
+                              <strong className="text-[#1A1415]">
+                                {adminRole}
+                              </strong>
+                              ) hanya memiliki hak akses untuk{" "}
+                              <strong className="text-[#1A1415]">
+                                melihat laporan ini
+                              </strong>{" "}
+                              dan tidak dapat mengubah statusnya.
                             </span>
                           </div>
 
                           {laporanTerpilih.pesan_tanggapan && (
-                            <div className="rounded-xl border border-slate-200/80 bg-slate-50 p-4">
-                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                            <div className="rounded-xl border border-[#E8D6D7] bg-[#F6ECEC]/70 p-4">
+                              <p className="text-xs font-bold uppercase tracking-wide text-[#6E0D14]">
                                 Tanggapan Tersimpan
                               </p>
-                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                              <p className="mt-1.5 whitespace-pre-wrap text-sm leading-6 text-[#1A1415]">
                                 {laporanTerpilih.pesan_tanggapan}
                               </p>
                             </div>
@@ -1903,126 +1929,138 @@ function UbahStatusLaporanContent() {
                       )}
                     </section>
 
-                    {canTransferTerpilih && transferTarget && (
-                      <TransferReportSection
-                        key={laporanTerpilih.id_laporan}
-                        reportId={laporanTerpilih.id_laporan}
-                        reportCode={formatReportCode(laporanTerpilih.id_laporan)}
-                        transferTarget={transferTarget}
-                        disabled={menyimpan}
-                        onTransferred={({ id, message }) => {
-                          hasRedirectedRef.current = false;
-                          setError("");
-                          setLaporan((prev) =>
-                            prev.filter((item) => item.id_laporan !== id)
-                          );
-                          setSuccessModal({
-                            title: "Laporan berhasil dipindahkan!",
-                            description: message,
-                          });
-                          redirectTimerRef.current = window.setTimeout(() => {
-                            navigateToDashboard();
-                          }, 1600);
-                        }}
-                      />
-                    )}
-                    </div>
-
-                    {/* Kolom Kanan: Riwayat Status & Tanggapan Tersimpan */}
-                    <aside
-                      aria-label="Riwayat Status Laporan"
-                      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs lg:col-span-5"
-                    >
-                      <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-6">
-                        <div className="flex items-center gap-2">
-                          <History className="h-4 w-4 text-[#7A0C0C]" />
-                          <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                            Riwayat Status
-                          </h2>
-                        </div>
-                        <span className="rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                          {sortedRiwayatStatus.length} catatan
-                        </span>
-                      </div>
-
-                      <div className="space-y-4 p-5 sm:p-6">
-                        {sortedRiwayatStatus.length === 0 ? (
-                          <div className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-                            Belum ada riwayat status yang tersedia.
+                    {/* Kolom Kanan (4): Riwayat Status + Kartu Pindahkan Laporan */}
+                    <div className="space-y-6 lg:col-span-4">
+                      {/* Kartu Riwayat Status */}
+                      <aside
+                        aria-label="Riwayat Status Laporan"
+                        className="overflow-hidden rounded-xl border border-[#E5E0E0] bg-white"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-[#EFEAEA] px-5 py-4">
+                          <div className="flex items-center gap-2">
+                            <History className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
+                            <h2 className="text-base font-extrabold text-[#1A1415]">
+                              Riwayat Status
+                            </h2>
                           </div>
-                        ) : (
-                          <ol className="space-y-3.5">
-                            {sortedRiwayatStatus.map((item, index) => {
-                              const status = normalizeStatus(
-                                getRiwayatStatus(item)
-                              );
-                              const badgeStyle = getStatusBadgeStyle(status);
+                          <span className="rounded-full bg-[#F2E6E7] px-3 py-1 text-xs font-bold text-[#6E0D14]">
+                            {sortedRiwayatStatus.length} catatan
+                          </span>
+                        </div>
 
-                              return (
-                                <li
-                                  key={
-                                    item.id_status ??
-                                    `${getRiwayatTanggal(item)}-${index}`
-                                  }
-                                  className="flex gap-3"
-                                >
-                                  <div className="flex flex-col items-center">
-                                    <span
-                                      className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ring-4 ring-slate-100 ${badgeStyle.dot}`}
-                                    />
-                                    {index < sortedRiwayatStatus.length - 1 && (
-                                      <span className="mt-1.5 min-h-6 w-px flex-1 bg-slate-200" />
-                                    )}
-                                  </div>
+                        <div className="space-y-4 p-5">
+                          {sortedRiwayatStatus.length === 0 ? (
+                            <div className="rounded-lg bg-[#FAFAFA] border border-[#EFEAEA] p-4 text-center text-xs text-[#524A4B]">
+                              Belum ada riwayat status yang tersedia.
+                            </div>
+                          ) : (
+                            <ol>
+                              {sortedRiwayatStatus.map((item, index) => {
+                                const status = normalizeStatus(
+                                  getRiwayatStatus(item)
+                                );
+                                const isLast =
+                                  index === sortedRiwayatStatus.length - 1;
 
-                                  <div className="min-w-0 flex-1 pb-1">
-                                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                return (
+                                  <li
+                                    key={
+                                      item.id_status ??
+                                      `${getRiwayatTanggal(item)}-${index}`
+                                    }
+                                    className="flex gap-3.5"
+                                  >
+                                    <div className="flex flex-col items-center">
+                                      <span className="h-2.5 w-px bg-[#DFD7D7]" />
+                                      <span className="h-3 w-3 shrink-0 rounded-full bg-[#6E0D14]" />
                                       <span
-                                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badgeStyle.badge}`}
-                                      >
-                                        {STATUS_LABEL[status]}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                                        <Clock className="h-3 w-3" />
-                                        {formatTanggalWaktu(
-                                          getRiwayatTanggal(item)
-                                        )}
-                                      </span>
+                                        className={`w-px flex-1 bg-[#DFD7D7] ${
+                                          isLast ? "min-h-3" : "min-h-6"
+                                        }`}
+                                      />
                                     </div>
 
-                                    {item.keterangan && (
-                                      <p className="mt-1.5 text-xs leading-5 text-slate-600">
-                                        {item.keterangan}
-                                      </p>
-                                    )}
+                                    <div
+                                      className={`min-w-0 flex-1 pt-1 ${
+                                        isLast ? "pb-1" : "pb-4"
+                                      }`}
+                                    >
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="inline-flex items-center rounded-full bg-[#F2E6E7] px-3 py-0.5 text-xs font-bold text-[#6E0D14]">
+                                          {STATUS_LABEL[status]}
+                                        </span>
+                                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#524A4B]">
+                                          <Clock className="h-3.5 w-3.5 text-[#7A7071]" />
+                                          <span>
+                                            {formatTanggalWaktu(
+                                              getRiwayatTanggal(item)
+                                            )}
+                                          </span>
+                                        </span>
+                                      </div>
 
-                                    {item.pesan && (
-                                      <p className="mt-1.5 text-xs leading-5 text-slate-600">
-                                        {item.pesan}
-                                      </p>
-                                    )}
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ol>
-                        )}
+                                      {item.keterangan && (
+                                        <p className="mt-1.5 text-xs leading-5 text-[#524A4B]">
+                                          {item.keterangan}
+                                        </p>
+                                      )}
 
-                        {canEditTerpilih &&
-                          statusSekarang !== "Ditolak" &&
-                          laporanTerpilih.pesan_tanggapan && (
-                            <div className="border-t border-slate-100 pt-4">
-                              <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-                                <MessageSquare className="h-3.5 w-3.5 text-[#7A0C0C]" />
-                                <span>Tanggapan Terakhir Tersimpan</span>
-                              </div>
-                              <p className="rounded-xl border border-slate-200/70 bg-slate-50/80 px-3.5 py-2.5 text-xs leading-6 text-slate-700 whitespace-pre-wrap">
-                                {laporanTerpilih.pesan_tanggapan}
-                              </p>
-                            </div>
+                                      {item.pesan && (
+                                        <p className="mt-1.5 text-xs leading-5 text-[#524A4B]">
+                                          {item.pesan}
+                                        </p>
+                                      )}
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ol>
                           )}
-                      </div>
-                    </aside>
+
+                          {canEditTerpilih &&
+                            statusSekarang !== "Ditolak" &&
+                            laporanTerpilih.pesan_tanggapan && (
+                              <div className="border-t border-[#EFEAEA] pt-4">
+                                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-[#1A1415]">
+                                  <MessageSquare className="h-3.5 w-3.5 text-[#6E0D14]" />
+                                  <span>Tanggapan Terakhir Tersimpan</span>
+                                </div>
+                                <p className="rounded-lg border border-[#E8D6D7] bg-[#F6ECEC]/70 px-3.5 py-2.5 text-xs leading-6 text-[#1A1415] whitespace-pre-wrap">
+                                  {laporanTerpilih.pesan_tanggapan}
+                                </p>
+                              </div>
+                            )}
+                        </div>
+                      </aside>
+
+                      {/* Kartu Pindahkan Laporan (Maroon Card Variant) */}
+                      {canTransferTerpilih && transferTarget && (
+                        <TransferReportSection
+                          key={laporanTerpilih.id_laporan}
+                          reportId={laporanTerpilih.id_laporan}
+                          reportCode={formatReportCode(
+                            laporanTerpilih.id_laporan
+                          )}
+                          transferTarget={transferTarget}
+                          disabled={menyimpan}
+                          variant="maroon-card"
+                          onTransferred={({ id, message }) => {
+                            hasRedirectedRef.current = false;
+                            setError("");
+                            setLaporan((prev) =>
+                              prev.filter((item) => item.id_laporan !== id)
+                            );
+                            setSuccessModal({
+                              title: "Laporan berhasil dipindahkan!",
+                              description: message,
+                            });
+                            redirectTimerRef.current = window.setTimeout(() => {
+                              navigateToDashboard();
+                            }, 1600);
+                          }}
+                        />
+                      )}
+                    </div>
                   </div>
                 </>
               )
@@ -2039,7 +2077,7 @@ function UbahStatusLaporanContent() {
           onClick={() => {
             if (!menyimpan) setIsConfirmModalOpen(false);
           }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1415]/60 p-4 backdrop-blur-xs"
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="confirm-status-title"
@@ -2047,16 +2085,16 @@ function UbahStatusLaporanContent() {
         >
           <div
             onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[#E5E0E0] bg-white shadow-xl"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
+            <div className="flex items-center justify-between gap-2 border-b border-[#EFEAEA] px-5 py-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-700">
+                <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#F2E6E7] text-[#6E0D14]">
                   <AlertTriangle className="h-5 w-5" />
                 </div>
                 <h3
                   id="confirm-status-title"
-                  className="text-sm sm:text-base font-bold text-slate-900"
+                  className="text-sm sm:text-base font-bold text-[#1A1415]"
                 >
                   Konfirmasi Perubahan Status
                 </h3>
@@ -2066,7 +2104,7 @@ function UbahStatusLaporanContent() {
                 onClick={() => setIsConfirmModalOpen(false)}
                 disabled={menyimpan}
                 aria-label="Tutup popup konfirmasi"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-900 disabled:opacity-50 cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FAFAFA] text-[#524A4B] transition hover:bg-[#F2E6E7] hover:text-[#6E0D14] disabled:opacity-50 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2075,20 +2113,20 @@ function UbahStatusLaporanContent() {
             <div className="space-y-4 p-5">
               <p
                 id="confirm-status-desc"
-                className="text-sm leading-relaxed text-slate-600"
+                className="text-sm leading-relaxed text-[#524A4B]"
               >
                 {statusBaru !== statusSekarang ? (
                   <>
                     Apakah Anda yakin ingin mengubah status laporan{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[#1A1415]">
                       #{formatReportCode(laporanTerpilih.id_laporan)}
                     </strong>{" "}
                     dari{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[#1A1415]">
                       {STATUS_LABEL[statusSekarang]}
                     </strong>{" "}
                     menjadi{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[#6E0D14]">
                       {STATUS_LABEL[statusBaru]}
                     </strong>
                     ?
@@ -2097,7 +2135,7 @@ function UbahStatusLaporanContent() {
                   <>
                     Apakah Anda yakin ingin menyimpan pembaruan catatan tindak
                     lanjut untuk laporan{" "}
-                    <strong className="text-slate-900">
+                    <strong className="text-[#1A1415]">
                       #{formatReportCode(laporanTerpilih.id_laporan)}
                     </strong>
                     ?
@@ -2106,7 +2144,7 @@ function UbahStatusLaporanContent() {
               </p>
 
               {(laporanTerpilih.group_member_count ?? 1) > 1 && (
-                <p className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
+                <p className="rounded-xl border border-[#E8D6D7] bg-[#F6ECEC] px-3.5 py-2.5 text-xs text-[#6E0D14]">
                   Perubahan ini akan otomatis disinkronkan ke{" "}
                   <strong>{laporanTerpilih.group_member_count} laporan</strong>{" "}
                   dalam grup yang sama.
@@ -2118,7 +2156,7 @@ function UbahStatusLaporanContent() {
                   type="button"
                   onClick={() => setIsConfirmModalOpen(false)}
                   disabled={menyimpan}
-                  className="min-h-[42px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                  className="min-h-[42px] rounded-xl border border-[#CFC8C8] bg-white px-4 py-2 text-sm font-semibold text-[#1A1415] transition hover:bg-[#FAFAFA] disabled:opacity-60 cursor-pointer"
                 >
                   Batal
                 </button>
@@ -2126,7 +2164,7 @@ function UbahStatusLaporanContent() {
                   type="button"
                   onClick={() => void eksekusiSimpanStatus()}
                   disabled={menyimpan}
-                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#7A0C0C] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#600909] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#6E0D14] px-5 py-2 text-sm font-bold text-white transition hover:bg-[#590A10] disabled:opacity-60 cursor-pointer"
                 >
                   {menyimpan && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{menyimpan ? "Menyimpan..." : "Ya, Simpan"}</span>
@@ -2142,32 +2180,32 @@ function UbahStatusLaporanContent() {
       ════════════════════════════════════════════════════════════════ */}
       {successModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A1415]/60 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
           aria-labelledby="success-status-title"
           aria-describedby="success-status-desc"
         >
-          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E5E0E0] bg-white p-6 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F2E6E7] text-[#6E0D14]">
               <CheckCircle2 className="h-6 w-6" />
             </div>
 
             <h3
               id="success-status-title"
-              className="mt-4 text-base font-bold text-slate-900"
+              className="mt-4 text-base font-bold text-[#1A1415]"
             >
               {successModal.title}
             </h3>
             <p
               id="success-status-desc"
-              className="mt-1.5 text-sm leading-relaxed text-slate-600"
+              className="mt-1.5 text-sm leading-relaxed text-[#524A4B]"
             >
               {successModal.description}
             </p>
 
-            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-500">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#7A0C0C]" />
+            <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#F6ECEC] px-3 py-1 text-xs font-medium text-[#6E0D14]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#6E0D14]" />
               <span>Mengalihkan ke halaman Dashboard...</span>
             </div>
 
@@ -2175,7 +2213,7 @@ function UbahStatusLaporanContent() {
               <button
                 type="button"
                 onClick={navigateToDashboard}
-                className="w-full min-h-[42px] rounded-xl bg-[#7A0C0C] px-5 py-2 text-sm font-semibold text-white transition hover:bg-[#600909] cursor-pointer"
+                className="w-full min-h-[42px] rounded-xl bg-[#6E0D14] px-5 py-2 text-sm font-bold text-white transition hover:bg-[#590A10] cursor-pointer"
               >
                 Ke Dashboard Sekarang
               </button>
@@ -2218,10 +2256,10 @@ export default function UbahStatusLaporanPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex flex-1 w-full items-center justify-center bg-[#F8F9FA] py-20">
+        <div className="flex flex-1 w-full items-center justify-center bg-[#FAFAFA] py-20">
           <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C]" />
-            <p className="text-sm font-medium text-slate-600">
+            <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#F2E6E7] border-t-[#6E0D14]" />
+            <p className="text-sm font-medium text-[#524A4B]">
               Memuat halaman status laporan...
             </p>
           </div>
