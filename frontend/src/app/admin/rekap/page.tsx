@@ -596,6 +596,11 @@ export default function AdminRekapPage() {
         throw new Error("Tidak ada laporan pada periode yang dipilih.");
       }
 
+      const getExportPhotoUrls = (foto?: string | string[] | null): string[] =>
+        getFotoList(foto)
+          .map(getFotoUrl)
+          .filter((url) => /^https?:\/\//i.test(url));
+
       const filenamePeriod = periodLabel.toLowerCase().replace(/[^a-z0-9]+/g, "-");
       if (format === "pdf") {
         const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
@@ -611,20 +616,26 @@ export default function AdminRekapPage() {
             "Tgl. Kejadian", "Tgl. Dibuat", "Kampus", "Lokasi", "Status",
             "URL Bukti Gambar",
           ]],
-          body: filteredReports.map((report) => [
-            report.id_laporan,
-            report.nim
-              ? `${getReporterIdentityLabel(report.nim)}: ${report.nim}`
-              : "-",
-            report.nama_pelapor || "-",
-            report.kategori_laporan,
-            report.deskripsi,
-            report.tanggal_kejadian,
-            report.tanggal_buat,
-            report.lokasi_kampus || "-",
-            report.lokasi,
-            report.status_terkini,
-          ]),
+          body: filteredReports.map((report) => {
+            const photoUrls = getExportPhotoUrls(report.foto);
+            const photoText = photoUrls.length > 0 ? photoUrls.join("\n") : "-";
+
+            return [
+              report.id_laporan,
+              report.nim
+                ? `${getReporterIdentityLabel(report.nim)}: ${report.nim}`
+                : "-",
+              report.nama_pelapor || "-",
+              report.kategori_laporan,
+              report.deskripsi,
+              report.tanggal_kejadian,
+              report.tanggal_buat,
+              report.lokasi_kampus || "-",
+              report.lokasi,
+              report.status_terkini,
+              photoText,
+            ];
+          }),
           styles: { fontSize: 7, cellPadding: 2, overflow: "linebreak" },
           columnStyles: {
             0: { cellWidth: 10 },
@@ -644,7 +655,7 @@ export default function AdminRekapPage() {
             if (data.section === "body" && data.column.index === 10) {
               const report = filteredReports[data.row.index];
               if (report) {
-                const urls = getFotoList(report.foto).map(getFotoUrl);
+                const urls = getExportPhotoUrls(report.foto);
                 if (urls.length > 0) {
                   pdf.link(data.cell.x, data.cell.y, data.cell.width, data.cell.height, { url: urls[0] });
                 }
@@ -681,20 +692,31 @@ export default function AdminRekapPage() {
           { header: "Status", key: "status", width: 22 },
           { header: "URL Bukti Gambar", key: "urlGambar", width: 45 },
         ];
-        worksheet.addRows(filteredReports.map((report) => ({
-          id: report.id_laporan,
-          nim: report.nim
-            ? `${getReporterIdentityLabel(report.nim)}: ${report.nim}`
-            : "-",
-          nama: report.nama_pelapor || "-",
-          kategori: report.kategori_laporan,
-          deskripsi: report.deskripsi,
-          tanggalKejadian: report.tanggal_kejadian,
-          tanggalDibuat: report.tanggal_buat,
-          kampus: report.lokasi_kampus || "-",
-          lokasi: report.lokasi,
-          status: report.status_terkini,
-        })));
+        worksheet.addRows(filteredReports.map((report) => {
+          const photoUrls = getExportPhotoUrls(report.foto);
+          let urlGambarValue: unknown = "-";
+          if (photoUrls.length === 1) {
+            urlGambarValue = { text: photoUrls[0], hyperlink: photoUrls[0], tooltip: "Buka bukti gambar" };
+          } else if (photoUrls.length > 1) {
+            urlGambarValue = { text: photoUrls.join("\n"), hyperlink: photoUrls[0], tooltip: "Buka bukti gambar" };
+          }
+
+          return {
+            id: report.id_laporan,
+            nim: report.nim
+              ? `${getReporterIdentityLabel(report.nim)}: ${report.nim}`
+              : "-",
+            nama: report.nama_pelapor || "-",
+            kategori: report.kategori_laporan,
+            deskripsi: report.deskripsi,
+            tanggalKejadian: report.tanggal_kejadian,
+            tanggalDibuat: report.tanggal_buat,
+            kampus: report.lokasi_kampus || "-",
+            lokasi: report.lokasi,
+            status: report.status_terkini,
+            urlGambar: urlGambarValue,
+          };
+        }));
         worksheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
         worksheet.getRow(1).fill = {
           type: "pattern",
