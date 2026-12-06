@@ -32,13 +32,13 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
-import AdminNavbar from "@/components/AdminNavbar";
 import {
   DeleteRejectedReportModal,
   type DeleteRejectedReportTarget,
 } from "@/components/DeleteRejectedReportModal";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
+import TransferReportSection from "@/components/TransferReportSection";
 import { adminLaporanApi } from "@/lib/api";
 import {
   loadSeenReportIds,
@@ -50,8 +50,11 @@ import { formatUserFriendlyError } from "@/lib/networkError";
 import { getCurrentAuthUser } from "@/lib/auth";
 import {
   canAdminManageLaporan,
+  getTransferTarget,
   isReadOnlyAdmin,
+  resolveAdminUnit,
 } from "@/lib/admin-positions";
+import { isActiveLaporanStatus } from "@/lib/laporanStatus";
 import {
   getFotoList,
   getFotoUrl,
@@ -316,9 +319,6 @@ function UbahStatusLaporanContent() {
   }, [isRestrictedRole, router]);
 
   const [authUser] = useState(() => getCurrentAuthUser("admin"));
-  const [adminName] = useState(
-    () => authUser?.nama || authUser?.username || "Admin"
-  );
   const [adminRole] = useState(
     () => authUser?.jabatan_label || authUser?.jabatan || "Administrator"
   );
@@ -802,6 +802,19 @@ function UbahStatusLaporanContent() {
     ? checkCanEditStatus(laporanTerpilih)
     : false;
 
+  const adminUnit = useMemo(() => resolveAdminUnit(authUser), [authUser]);
+  const transferTarget = useMemo(
+    () => (adminUnit ? getTransferTarget(adminUnit) : null),
+    [adminUnit]
+  );
+  const canTransferTerpilih = Boolean(
+    !isRestrictedRole &&
+      canEditTerpilih &&
+      transferTarget &&
+      laporanTerpilih &&
+      isActiveLaporanStatus(statusSekarang)
+  );
+
   const adaPerubahanForm = Boolean(
     laporanTerpilih &&
       (statusBaru !== statusSekarang ||
@@ -953,9 +966,7 @@ function UbahStatusLaporanContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
-      <AdminNavbar adminName={adminName} adminRole={adminRole} />
-
+    <div className="flex-1 w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
       <main
         className={`mx-auto w-full px-4 py-5 sm:px-6 sm:py-7 lg:px-8 ${
           isDirectReportMode ? "max-w-5xl space-y-5" : "max-w-7xl space-y-6"
@@ -1631,10 +1642,11 @@ function UbahStatusLaporanContent() {
 
                   {/* ── 2. AREA BAWAH DESKTOP: TINDAK LANJUT (KIRI) & RIWAYAT STATUS (KANAN) ── */}
                   <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-                    {/* Kolom Kiri (Utama): Section Tindak Lanjut / Ubah Status */}
+                    {/* Kolom Kiri (Utama): Section Tindak Lanjut / Ubah Status & Pindahkan Laporan */}
+                    <div className="space-y-5 lg:col-span-7">
                     <section
                       aria-label="Tindak Lanjut dan Ubah Status Laporan"
-                      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs lg:col-span-7"
+                      className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs"
                     >
                       <div className="border-b border-slate-100 bg-slate-50/60 px-5 py-4 sm:px-6">
                         <h2 className="text-sm sm:text-base font-bold text-slate-900">
@@ -1890,6 +1902,31 @@ function UbahStatusLaporanContent() {
                         </div>
                       )}
                     </section>
+
+                    {canTransferTerpilih && transferTarget && (
+                      <TransferReportSection
+                        key={laporanTerpilih.id_laporan}
+                        reportId={laporanTerpilih.id_laporan}
+                        reportCode={formatReportCode(laporanTerpilih.id_laporan)}
+                        transferTarget={transferTarget}
+                        disabled={menyimpan}
+                        onTransferred={({ id, message }) => {
+                          hasRedirectedRef.current = false;
+                          setError("");
+                          setLaporan((prev) =>
+                            prev.filter((item) => item.id_laporan !== id)
+                          );
+                          setSuccessModal({
+                            title: "Laporan berhasil dipindahkan!",
+                            description: message,
+                          });
+                          redirectTimerRef.current = window.setTimeout(() => {
+                            navigateToDashboard();
+                          }, 1600);
+                        }}
+                      />
+                    )}
+                    </div>
 
                     {/* Kolom Kanan: Riwayat Status & Tanggapan Tersimpan */}
                     <aside
@@ -2181,7 +2218,7 @@ export default function UbahStatusLaporanPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen w-full items-center justify-center bg-[#F8F9FA]">
+        <div className="flex flex-1 w-full items-center justify-center bg-[#F8F9FA] py-20">
           <div className="flex flex-col items-center gap-3">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C]" />
             <p className="text-sm font-medium text-slate-600">

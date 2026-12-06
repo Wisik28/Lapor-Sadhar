@@ -1,7 +1,7 @@
 "use client";
 
 import React, { Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import AdminNavbar from "@/components/AdminNavbar";
 import { AdminStatusBadge, normalizeAdminStatus } from "@/components/AdminStatusBadge";
 import PeriodFilter from "@/components/PeriodFilter";
@@ -109,7 +109,9 @@ function extractReportDateParts(rawDate?: string | null): {
 
 function AdminPriorityDashboardContent() {
   const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
+  const hasAdminShell = pathname === "/admin" || Boolean(pathname?.startsWith("/admin/"));
   const { isLoading: authLoading, user: authUser } = useAdminProtection();
   const isReadOnly = useMemo(() => isReadOnlyAdmin(authUser), [authUser]);
   const isWR2 = useMemo(() => isWakilRektorII(authUser), [authUser]);
@@ -544,7 +546,11 @@ function AdminPriorityDashboardContent() {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen w-full items-center justify-center bg-[#F8F9FA]">
+      <div
+        className={`flex w-full items-center justify-center bg-[#F8F9FA] py-20 ${
+          hasAdminShell ? "flex-1" : "min-h-screen"
+        }`}
+      >
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C] rounded-full animate-spin" />
           <p className="text-slate-600 text-sm font-medium">Memeriksa autentikasi...</p>
@@ -554,11 +560,17 @@ function AdminPriorityDashboardContent() {
   }
 
   return (
-    <div className="min-h-screen w-full bg-[#F8F9FA] font-sans antialiased text-slate-800 flex flex-col">
-      <AdminNavbar
-        adminName={authUser?.nama || "Admin"}
-        adminRole={authUser?.jabatan_label || authUser?.role_detail || "Administrator"}
-      />
+    <div
+      className={`w-full bg-[#F8F9FA] font-sans antialiased text-slate-800 flex flex-col ${
+        hasAdminShell ? "flex-1" : "min-h-screen"
+      }`}
+    >
+      {!hasAdminShell && (
+        <AdminNavbar
+          adminName={authUser?.nama || "Admin"}
+          adminRole={authUser?.jabatan_label || authUser?.role_detail || "Administrator"}
+        />
+      )}
 
       {/* Konten Utama */}
       <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
@@ -1336,7 +1348,7 @@ export default function AdminPriorityDashboardPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex min-h-screen w-full items-center justify-center bg-[#F8F9FA]">
+        <div className="flex flex-1 w-full items-center justify-center bg-[#F8F9FA] py-20">
           <div className="flex flex-col items-center gap-3">
             <div className="w-8 h-8 border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C] rounded-full animate-spin" />
             <p className="text-slate-600 text-sm font-medium">

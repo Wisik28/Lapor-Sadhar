@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -8,11 +8,10 @@ import {
   Menu,
   X,
   LogOut,
-  Tags,
   User,
 } from "lucide-react";
 import { authApi } from "@/lib/api";
-import { getCurrentAuthUser } from "@/lib/auth";
+import { useAuth } from "@/context/AuthContext";
 import { isReadOnlyAdmin } from "@/lib/admin-positions";
 import AdminNotificationBell from "@/components/AdminNotificationBell";
 
@@ -23,27 +22,25 @@ export interface AdminNavbarProps {
 }
 
 export default function AdminNavbar({
-  adminName = "Admin",
-  adminRole = "Administrator",
+  adminName,
+  adminRole,
   onLogout,
 }: AdminNavbarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const { user: contextUser } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setProfileDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, []);
+  const normalizedPath = pathname?.replace(/\/+$/, "") || "/";
+  const adminUser = contextUser?.role === "Admin" ? contextUser : null;
+
+  const resolvedAdminName =
+    adminName ?? adminUser?.nama ?? adminUser?.username ?? "Admin";
+  const resolvedAdminRole =
+    adminRole ??
+    adminUser?.jabatan_label ??
+    adminUser?.role_detail ??
+    "Administrator";
 
   const handleLogout = async () => {
     if (onLogout) {
@@ -54,23 +51,12 @@ export default function AdminNavbar({
     }
   };
 
-  const [sessionUser, setSessionUser] = useState<ReturnType<typeof getCurrentAuthUser>>(null);
-
-  useEffect(() => {
-    let active = true;
-    Promise.resolve().then(() => {
-      if (active) {
-        setSessionUser(getCurrentAuthUser("admin"));
-      }
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const isReadOnly = useMemo(() => {
-    return isReadOnlyAdmin(sessionUser) || isReadOnlyAdmin({ jabatan_label: adminRole });
-  }, [sessionUser, adminRole]);
+    return (
+      isReadOnlyAdmin(adminUser) ||
+      isReadOnlyAdmin(adminRole ? { jabatan_label: adminRole } : null)
+    );
+  }, [adminUser, adminRole]);
 
   const navLinks = useMemo(() => {
     const allLinks = [
@@ -78,7 +64,6 @@ export default function AdminNavbar({
       { label: "Prioritas", href: "/admin/prioritas" },
       { label: "Riwayat", href: "/admin/riwayat" },
       { label: "Rekap", href: "/admin/rekap" },
-      { label: "Akun", href: "/admin/account" },
     ];
 
     if (isReadOnly) {
@@ -92,17 +77,19 @@ export default function AdminNavbar({
     return allLinks;
   }, [isReadOnly]);
 
+  const isAccountActive = normalizedPath === "/admin/account";
+
   return (
-    <header className="sticky top-0 z-30 w-full bg-white border-b border-slate-200/80 shadow-2xs">
+    <header className="sticky top-0 z-30 w-full bg-white text-slate-800 border-b border-slate-200/80 shadow-2xs font-sans antialiased">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-4 h-16">
           {/* Sisi Kiri: Logo Lapor Sadhar */}
-          <div className="flex items-center gap-3 lg:flex-1">
+          <div className="flex items-center gap-3 lg:flex-1 min-w-0">
             <Link
               href={isReadOnly ? "/admin/prioritas" : "/admin/dashboard"}
-              className="flex items-center gap-2.5 group focus:outline-none"
+              className="flex items-center gap-2.5 group focus:outline-none shrink-0"
             >
-              <div className="w-9 h-9 rounded-full bg-amber-50 border border-amber-200/80 flex items-center justify-center p-1 shadow-2xs transition-transform group-hover:scale-105">
+              <div className="w-9 h-9 rounded-full bg-amber-50 border border-amber-200/80 flex items-center justify-center p-1 shadow-2xs transition-transform group-hover:scale-105 shrink-0">
                 <Image
                   src="/assets/logo_usd.png"
                   alt="Logo USD"
@@ -112,10 +99,10 @@ export default function AdminNavbar({
                 />
               </div>
               <div className="flex flex-col">
-                <span className="text-base font-extrabold tracking-tight text-slate-900 group-hover:text-[#7A0C0C] transition-colors leading-tight">
+                <span className="text-base font-extrabold tracking-tight text-slate-900 group-hover:text-[#7A0C0C] transition-colors leading-tight whitespace-nowrap">
                   Lapor Sadhar
                 </span>
-                <span className="text-[10px] text-slate-400 font-medium leading-none hidden sm:block">
+                <span className="text-[10px] text-slate-400 font-medium leading-none hidden sm:block whitespace-nowrap">
                   Admin Portal USD
                 </span>
               </div>
@@ -125,20 +112,20 @@ export default function AdminNavbar({
           {/* Tengah: Navigasi Menu Admin (Simetris dengan Pill Style) */}
           <nav
             aria-label="Navigasi Admin"
-            className="hidden lg:flex items-center justify-center gap-2"
+            className="hidden lg:flex items-center justify-center gap-2 shrink-0"
           >
             {navLinks.map((item) => {
               const isActive =
-                pathname === item.href ||
-                (item.href === "/admin/dashboard" && pathname === "/admin");
+                normalizedPath === item.href ||
+                (item.href === "/admin/dashboard" && normalizedPath === "/admin");
               return (
                 <Link
-                  key={item.label}
+                  key={item.href}
                   href={item.href}
-                  className={`text-xs sm:text-sm whitespace-nowrap transition-all duration-200 ${
+                  className={`text-sm whitespace-nowrap transition-all duration-200 px-4 py-1.5 rounded-full ${
                     isActive
-                      ? "bg-[#EBD8D8] text-[#5C0C0C] font-semibold px-4 py-1.5 rounded-full shadow-2xs"
-                      : "text-slate-600 hover:text-slate-900 font-medium px-4 py-1.5 rounded-full hover:bg-slate-100/80"
+                      ? "bg-[#EBD8D8] text-[#5C0C0C] font-semibold shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900 font-medium hover:bg-slate-100/80"
                   }`}
                 >
                   {item.label}
@@ -147,80 +134,44 @@ export default function AdminNavbar({
             })}
           </nav>
 
-          {/* Sisi Kanan: Notifikasi & Profile Avatar Admin */}
-          <div className="flex items-center justify-end gap-2.5 sm:gap-3 lg:flex-1">
+          {/* Sisi Kanan: Notifikasi & Logo Admin */}
+          <div className="flex items-center justify-end gap-2.5 sm:gap-3 lg:flex-1 shrink-0">
             {/* Ikon Lonceng Notifikasi Real-time */}
             <AdminNotificationBell isReadOnly={isReadOnly} />
 
-            {/* Profile Avatar & Admin Label */}
-            <div className="relative" ref={dropdownRef}>
-              <button
-                type="button"
-                onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
-                className="flex flex-col items-center justify-center group focus:outline-none cursor-pointer p-1"
-                aria-label="Menu Akun Admin"
+            {/* Logo Admin: Akses Langsung ke Halaman Akun */}
+            <Link
+              href="/admin/account"
+              title="Akun"
+              aria-label="Halaman Akun Admin"
+              aria-current={isAccountActive ? "page" : undefined}
+              className="flex flex-col items-center justify-center group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C]/40 rounded-lg cursor-pointer p-1 transition-transform"
+            >
+              <div
+                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all shadow-2xs ${
+                  isAccountActive
+                    ? "border-[#7A0C0C] bg-[#7A0C0C]/10 text-[#7A0C0C]"
+                    : "border-slate-300 bg-white text-slate-700 group-hover:border-[#7A0C0C] group-hover:bg-[#7A0C0C]/5 group-hover:text-[#7A0C0C] group-hover:scale-105"
+                }`}
               >
-                <div className="w-8 h-8 rounded-full border border-slate-300 flex items-center justify-center text-slate-700 group-hover:border-slate-400 group-hover:text-slate-900 transition-colors bg-white shadow-2xs">
-                  <User className="w-4 h-4" />
-                </div>
-                <span className="text-[11px] font-semibold text-slate-700 group-hover:text-slate-900 mt-0.5 leading-none">
-                  Admin
-                </span>
-              </button>
-
-              {/* Profile Dropdown */}
-              {profileDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-2 z-50 text-slate-800 animate-in fade-in slide-in-from-top-2 duration-150">
-                  <div className="px-4 py-2.5 border-b border-slate-100">
-                    <p className="text-xs font-bold text-slate-900 truncate">{adminName}</p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">{adminRole}</p>
-                  </div>
-
-                  {!isReadOnly && (
-                    <div className="py-1">
-                      <Link
-                        href="/admin/kata-kunci"
-                        onClick={() => setProfileDropdownOpen(false)}
-                        className={`flex items-center gap-2.5 px-4 py-2 text-xs font-medium transition-colors ${
-                          pathname === "/admin/kata-kunci"
-                            ? "bg-[#EBD8D8]/60 text-[#7A0C0C] font-semibold"
-                            : "text-slate-700 hover:bg-slate-50 hover:text-[#7A0C0C]"
-                        }`}
-                      >
-                        <Tags
-                          className={`w-4 h-4 ${
-                            pathname === "/admin/kata-kunci"
-                              ? "text-[#7A0C0C]"
-                              : "text-slate-400"
-                          }`}
-                        />
-                        <span>Kata Kunci Keparahan</span>
-                      </Link>
-                    </div>
-                  )}
-
-                  <div className={isReadOnly ? "pt-1" : "pt-1 border-t border-slate-100"}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileDropdownOpen(false);
-                        handleLogout();
-                      }}
-                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                    >
-                      <LogOut className="w-4 h-4" />
-                      <span>Keluar Akun</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+                <User className="w-4 h-4" />
+              </div>
+              <span
+                className={`text-[11px] font-semibold mt-0.5 leading-none transition-colors ${
+                  isAccountActive
+                    ? "text-[#7A0C0C]"
+                    : "text-slate-700 group-hover:text-[#7A0C0C]"
+                }`}
+              >
+                Admin
+              </span>
+            </Link>
 
             {/* Hamburger Button for Mobile / Tablet */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 cursor-pointer"
+              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
               aria-label="Toggle Navigation"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -231,13 +182,13 @@ export default function AdminNavbar({
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-4 py-3 space-y-2 shadow-lg">
+        <div className="lg:hidden border-t border-slate-200 bg-white text-slate-800 font-sans antialiased px-4 py-3 space-y-2 shadow-lg">
           <div className="pb-2 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-slate-900">{adminName}</p>
-              <p className="text-[11px] text-slate-500">{adminRole}</p>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-slate-900 truncate">{resolvedAdminName}</p>
+              <p className="text-[11px] text-slate-500 truncate">{resolvedAdminRole}</p>
             </div>
-            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-[#7A0C0C]/10 text-[#7A0C0C]">
+            <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-[#7A0C0C]/10 text-[#7A0C0C] shrink-0">
               Admin
             </span>
           </div>
@@ -245,11 +196,11 @@ export default function AdminNavbar({
           <div className="space-y-1">
             {navLinks.map((item) => {
               const isActive =
-                pathname === item.href ||
-                (item.href === "/admin/dashboard" && pathname === "/admin");
+                normalizedPath === item.href ||
+                (item.href === "/admin/dashboard" && normalizedPath === "/admin");
               return (
                 <Link
-                  key={item.label}
+                  key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
                   className={`block px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
@@ -271,7 +222,7 @@ export default function AdminNavbar({
                 setMobileMenuOpen(false);
                 handleLogout();
               }}
-              className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-rose-600 bg-rose-50 rounded-xl"
+              className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 rounded-xl transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>Keluar</span>

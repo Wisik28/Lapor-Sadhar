@@ -15,7 +15,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import AdminNavbar from "@/components/AdminNavbar";
 import {
   severityKeywordApi,
   type SeverityKeywordCounts,
@@ -291,12 +290,7 @@ export default function AdminSeverityKeywordsPage() {
   if (readOnly) return null;
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-slate-800 flex flex-col">
-      <AdminNavbar
-        adminName={user?.nama}
-        adminRole={user?.jabatan_label || user?.role_detail || "Administrator"}
-      />
-
+    <div className="flex-1 w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
       <main className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
         {/* Header Ringkas */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">

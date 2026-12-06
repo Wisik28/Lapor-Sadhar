@@ -1,6 +1,7 @@
 "use client";
 
 import { ProtectedLayout } from '@/components/ProtectedLayout';
+import AdminShell from '@/components/AdminShell';
 
 export default function AdminLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
@@ -8,7 +9,7 @@ export default function AdminLayout({ children }: Readonly<{ children: React.Rea
       allowedRoles={['Admin']}
       publicRoutes={['/admin/login', '/admin/forgot-password']}
     >
-      {children}
+      <AdminShell>{children}</AdminShell>
     </ProtectedLayout>
   );
 }

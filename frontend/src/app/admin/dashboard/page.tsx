@@ -2,17 +2,13 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
-import AdminNavbar from "@/components/AdminNavbar";
 import { AdminStatusBadge } from "@/components/AdminStatusBadge";
 import PeriodFilter from "@/components/PeriodFilter";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
+import TransferReportSection from "@/components/TransferReportSection";
 import { useAdminProtection } from "@/lib/useAuth";
-import {
-  adminLaporanApi,
-  type LaporanGroupDetail,
-  type LaporanGroupMember,
-} from "@/lib/api";
+import { adminLaporanApi } from "@/lib/api";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import {
   loadSeenReportIds,
@@ -54,12 +50,7 @@ import {
   Image as ImageIcon,
   X,
   RefreshCw,
-  ArrowRightLeft,
   Loader2,
-  Send,
-  Layers,
-  Users,
-  Eye,
 } from "lucide-react";
 
 // Tipe Data Status Laporan di Dashboard
@@ -124,17 +115,6 @@ export interface ReportItem {
   hasFoto: boolean;
   updatedKey: string;
   fotoList: string[];
-  groupId: number | null;
-  isGrouped: boolean;
-  groupMemberCount: number;
-  groupUniqueReporters: number;
-  groupPrimaryLaporanId: number | null;
-  isGroupEscalated: boolean;
-  groupMemberIds: number[];
-  similarityConfidence: number | null;
-  similarityReason: string | null;
-  groupMembers: LaporanGroupMember[];
-  groupSearchIndex: string;
 }
 
 interface RawLaporanApiItem {
@@ -150,25 +130,10 @@ interface RawLaporanApiItem {
   lokasi_kampus?: string | null;
   lokasi?: string;
   kategori_lokasi?: string;
-  tingkat_keparahan?: string;
-  skala_keparahan?: number;
-  priority_score?: number | null;
-  priority_level?: string | null;
-  severity_level?: string | null;
   foto?: string | string[] | null;
   has_foto?: boolean;
   status_terkini?: string;
   status_laporan?: string;
-  group_id?: number | null;
-  is_grouped?: boolean;
-  similar_count?: number;
-  group_member_count?: number;
-  group_unique_reporters?: number;
-  group_primary_laporan_id?: number | null;
-  is_group_escalated?: boolean;
-  group_member_ids?: number[];
-  similarity_confidence?: number | null;
-  similarity_reason?: string | null;
 }
 
 // ── Helper Pemetaan Data dari Database ──────────────────────────────────────
@@ -255,19 +220,6 @@ function normalizeToDashboardStatus(val?: string | null): StatusLaporan {
   if (s.includes("proses") || s.includes("kerja")) return "Diproses";
   if (s.includes("verifikasi")) return "Diverifikasi";
   return "Terkirim";
-}
-
-function formatDateTimeId(dateStr?: string | null): string {
-  if (!dateStr) return "-";
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return dateStr;
-  return d.toLocaleString("id-ID", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 export default function AdminDashboardPage() {
@@ -360,16 +312,12 @@ export default function AdminDashboardPage() {
 
   // State Modal Detail & Pemindahan Kategori (BPS <-> BLU)
   const [selectedReport, setSelectedReport] = useState<ReportItem | null>(null);
-  const [detailTab, setDetailTab] = useState<"utama" | "grup">("utama");
   const [previewGallery, setPreviewGallery] = useState<{
     images: string[];
     index: number;
     titlePrefix: string;
   } | null>(null);
-  const [isTransferOpen, setIsTransferOpen] = useState(false);
-  const [transferNote, setTransferNote] = useState("");
   const [transferLoading, setTransferLoading] = useState(false);
-  const [transferError, setTransferError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   // State Laporan "Terkirim" yang Sudah Pernah Dibuka oleh Admin
@@ -405,7 +353,6 @@ export default function AdminDashboardPage() {
       number,
       {
         fotoList: string[];
-        groupDetail: LaporanGroupDetail | null;
         updatedKey: string;
       }
     >
@@ -414,21 +361,12 @@ export default function AdminDashboardPage() {
 
   const ensureReportDetailLoaded = useCallback(async (report: ReportItem) => {
     const needsPhoto = report.hasFoto && report.fotoList.length === 0;
-    const needsGroupDetail =
-      report.groupMemberCount > 1 &&
-      !detailCacheRef.current[report.idRaw]?.groupDetail;
-
-    if (!needsPhoto && !needsGroupDetail) {
+    if (!needsPhoto) {
       return;
     }
 
     const cached = detailCacheRef.current[report.idRaw];
-    if (
-      cached &&
-      cached.updatedKey === report.updatedKey &&
-      (!needsGroupDetail || cached.groupDetail !== null)
-    ) {
-      const mergedMembers = cached.groupDetail?.members ?? report.groupMembers;
+    if (cached && cached.updatedKey === report.updatedKey) {
       setReports((prev) =>
         prev.map((item) =>
           item.idRaw === report.idRaw
@@ -436,11 +374,6 @@ export default function AdminDashboardPage() {
                 ...item,
                 fotoList: cached.fotoList,
                 jumlahFoto: cached.fotoList.length,
-                groupMembers: mergedMembers,
-                similarityConfidence:
-                  cached.groupDetail?.similarity_confidence ?? item.similarityConfidence,
-                similarityReason:
-                  cached.groupDetail?.similarity_reason ?? item.similarityReason,
               }
             : item
         )
@@ -451,11 +384,6 @@ export default function AdminDashboardPage() {
               ...prev,
               fotoList: cached.fotoList,
               jumlahFoto: cached.fotoList.length,
-              groupMembers: mergedMembers,
-              similarityConfidence:
-                cached.groupDetail?.similarity_confidence ?? prev.similarityConfidence,
-              similarityReason:
-                cached.groupDetail?.similarity_reason ?? prev.similarityReason,
             }
           : prev
       );
@@ -464,16 +392,16 @@ export default function AdminDashboardPage() {
 
     setLoadingDetailId(report.idRaw);
     try {
-      const detail = await adminLaporanApi.getById(report.idRaw);
+      const detail = await adminLaporanApi.getById(report.idRaw, {
+        include_grouping: false,
+        include_priority: false,
+      });
       if (detail) {
         const fetchedFotoList = getFotoList(detail.foto);
-        const fetchedGroupDetail = detail.group ?? null;
         detailCacheRef.current[report.idRaw] = {
           fotoList: fetchedFotoList,
-          groupDetail: fetchedGroupDetail,
           updatedKey: report.updatedKey,
         };
-        const fetchedMembers = fetchedGroupDetail?.members ?? report.groupMembers;
         setReports((prev) =>
           prev.map((item) =>
             item.idRaw === report.idRaw
@@ -482,11 +410,6 @@ export default function AdminDashboardPage() {
                   fotoList: fetchedFotoList,
                   jumlahFoto: fetchedFotoList.length,
                   hasFoto: fetchedFotoList.length > 0,
-                  groupMembers: fetchedMembers,
-                  similarityConfidence:
-                    fetchedGroupDetail?.similarity_confidence ?? item.similarityConfidence,
-                  similarityReason:
-                    fetchedGroupDetail?.similarity_reason ?? item.similarityReason,
                 }
               : item
           )
@@ -498,17 +421,6 @@ export default function AdminDashboardPage() {
                 fotoList: fetchedFotoList,
                 jumlahFoto: fetchedFotoList.length,
                 hasFoto: fetchedFotoList.length > 0,
-                groupMembers: fetchedMembers,
-                groupMemberCount:
-                  fetchedGroupDetail?.total_laporan_count ?? prev.groupMemberCount,
-                groupUniqueReporters:
-                  fetchedGroupDetail?.unique_reporter_count ?? prev.groupUniqueReporters,
-                isGroupEscalated:
-                  fetchedGroupDetail?.is_escalated ?? prev.isGroupEscalated,
-                similarityConfidence:
-                  fetchedGroupDetail?.similarity_confidence ?? prev.similarityConfidence,
-                similarityReason:
-                  fetchedGroupDetail?.similarity_reason ?? prev.similarityReason,
               }
             : prev
         );
@@ -527,10 +439,7 @@ export default function AdminDashboardPage() {
       return;
     }
     const needsPhoto = selectedReport.hasFoto && selectedReport.fotoList.length === 0;
-    const needsGroupDetail =
-      selectedReport.groupMemberCount > 1 &&
-      !detailCacheRef.current[selectedReport.idRaw]?.groupDetail;
-    if (!needsPhoto && !needsGroupDetail) {
+    if (!needsPhoto) {
       return;
     }
     void ensureReportDetailLoaded(selectedReport);
@@ -539,22 +448,11 @@ export default function AdminDashboardPage() {
   const handleOpenDetailModal = useCallback(
     (report: ReportItem) => {
       setSelectedReport(report);
-      setDetailTab("utama");
       setPreviewGallery(null);
-      setIsTransferOpen(false);
-      setTransferNote("");
-      setTransferError(null);
-      const idsToMark = report.groupMemberIds.length > 0 ? report.groupMemberIds : [report.idRaw];
-      setSeenReportIds((prev) => {
-        let next = prev;
-        for (const id of idsToMark) {
-          next = persistSeenReportId(adminSeenKey, id, next);
-        }
-        return next;
-      });
-      for (const id of idsToMark) {
-        void adminLaporanApi.markReportSeen(id).catch(() => {});
-      }
+      setSeenReportIds((prev) =>
+        persistSeenReportId(adminSeenKey, report.idRaw, prev)
+      );
+      void adminLaporanApi.markReportSeen(report.idRaw).catch(() => {});
       void ensureReportDetailLoaded(report);
     },
     [adminSeenKey, ensureReportDetailLoaded]
@@ -563,24 +461,8 @@ export default function AdminDashboardPage() {
   const handleCloseDetailModal = useCallback(() => {
     if (transferLoading) return;
     setSelectedReport(null);
-    setDetailTab("utama");
     setPreviewGallery(null);
-    setIsTransferOpen(false);
-    setTransferNote("");
-    setTransferError(null);
   }, [transferLoading]);
-
-  const handleNavigateToMemberDetail = useCallback(
-    (memberId: number) => {
-      if (transferLoading) return;
-      handleCloseDetailModal();
-      const query = new URLSearchParams({
-        id: String(memberId),
-      });
-      router.push(`/admin/ubah-status?${query.toString()}`);
-    },
-    [transferLoading, handleCloseDetailModal, router]
-  );
 
   const canTransferSelected = Boolean(
     !isReadOnly &&
@@ -589,17 +471,6 @@ export default function AdminDashboardPage() {
       isActiveLaporanStatus(selectedReport.status)
   );
 
-  // Authenticated Admin User
-  const adminUser = useMemo(() => {
-    return {
-      nama: authUser?.nama || "Admin",
-      role:
-        authUser?.jabatan_label ||
-        authUser?.role_detail ||
-        "Admin Pengelola Sarpras",
-    };
-  }, [authUser]);
-
   // ── Fetch Data Laporan dari Database ──
   const fetchReports = useCallback(async (silent = false) => {
     if (!silent) {
@@ -607,7 +478,11 @@ export default function AdminDashboardPage() {
       setFetchError(null);
     }
     try {
-      const res = await adminLaporanApi.getAll({ include_foto: false });
+      const res = await adminLaporanApi.getAll({
+        include_foto: false,
+        include_grouping: false,
+        include_priority: false,
+      });
       const rawData: RawLaporanApiItem[] = Array.isArray(res)
         ? res
         : Array.isArray(res?.data)
@@ -629,7 +504,6 @@ export default function AdminDashboardPage() {
         if (fotoList.length > 0) {
           detailCacheRef.current[idRaw] = {
             fotoList,
-            groupDetail: cached?.updatedKey === updatedKey ? cached.groupDetail : null,
             updatedKey,
           };
         } else if (cached && cached.updatedKey === updatedKey) {
@@ -645,29 +519,6 @@ export default function AdminDashboardPage() {
 
         const pelaporNim = String(item.nim || "-");
         const pelaporRole = resolveReporterRoleLabel(pelaporNim, item.tipe_user);
-
-        const groupId = item.group_id ? Number(item.group_id) : null;
-        const rawGroupCount = Number(
-          item.group_member_count ?? item.similar_count ?? 1
-        );
-        const groupMemberCount = Number.isFinite(rawGroupCount) && rawGroupCount > 1 ? rawGroupCount : 1;
-        const rawUniqueReporters = Number(item.group_unique_reporters ?? 1);
-        const groupUniqueReporters =
-          Number.isFinite(rawUniqueReporters) && rawUniqueReporters > 1
-            ? rawUniqueReporters
-            : 1;
-        const isGroupEscalated = Boolean(item.is_group_escalated);
-        const groupPrimaryLaporanId = item.group_primary_laporan_id
-          ? Number(item.group_primary_laporan_id)
-          : null;
-        const groupMemberIds = Array.isArray(item.group_member_ids) && item.group_member_ids.length > 0
-          ? item.group_member_ids.map((id) => Number(id)).filter((id) => id > 0)
-          : [idRaw];
-
-        const cachedGroupMembers =
-          cached && cached.updatedKey === updatedKey && cached.groupDetail?.members
-            ? cached.groupDetail.members
-            : [];
 
         return {
           id: formatReportId(idRaw),
@@ -688,32 +539,6 @@ export default function AdminDashboardPage() {
           hasFoto,
           updatedKey,
           fotoList,
-          groupId,
-          isGrouped: groupMemberCount > 1,
-          groupMemberCount,
-          groupUniqueReporters,
-          groupPrimaryLaporanId,
-          isGroupEscalated,
-          groupMemberIds,
-          similarityConfidence:
-            typeof item.similarity_confidence === "number"
-              ? item.similarity_confidence
-              : null,
-          similarityReason: item.similarity_reason ?? null,
-          groupMembers: cachedGroupMembers,
-          groupSearchIndex: [
-            formatReportId(idRaw),
-            String(idRaw),
-            item.nama_pelapor || "",
-            pelaporNim,
-            fasilitas,
-            item.kategori_laporan || "",
-            kampus,
-            lokasiDisplay,
-            item.deskripsi || "",
-          ]
-            .join(" ")
-            .toLowerCase(),
         };
       });
 
@@ -732,8 +557,6 @@ export default function AdminDashboardPage() {
           fotoList: updated.fotoList.length > 0 ? updated.fotoList : prev.fotoList,
           jumlahFoto:
             updated.fotoList.length > 0 ? updated.fotoList.length : prev.jumlahFoto,
-          groupMembers:
-            updated.groupMembers.length > 0 ? updated.groupMembers : prev.groupMembers,
         };
       });
     } catch (err: unknown) {
@@ -787,135 +610,26 @@ export default function AdminDashboardPage() {
     };
   }, [authLoading, authUser, isReadOnly, fetchReports]);
 
-  const handleConfirmTransfer = useCallback(async () => {
-    if (!selectedReport || !transferTarget) return;
-
-    setTransferLoading(true);
-    setTransferError(null);
-    try {
-      const res = await adminLaporanApi.transferKategori(
-        selectedReport.idRaw,
-        transferTarget.targetKategori,
-        transferNote
-      );
-
-      const movedId = selectedReport.idRaw;
-      const movedCode = selectedReport.id;
+  const handleReportTransferred = useCallback(
+    ({ id, message }: { id: number; code: string; message: string }) => {
       setSelectedReport(null);
-      setDetailTab("utama");
       setPreviewGallery(null);
-      setIsTransferOpen(false);
-      setTransferNote("");
-      setReports((prev) => prev.filter((item) => item.idRaw !== movedId));
-      setActionSuccess(
-        res?.message ||
-          `Laporan #${movedCode} berhasil dipindahkan ke Admin ${transferTarget.targetUnit} (${transferTarget.targetKategori}).`
-      );
+      setReports((prev) => prev.filter((item) => item.idRaw !== id));
+      setActionSuccess(message);
       void fetchReports();
-    } catch (err: unknown) {
-      setTransferError(
-        formatUserFriendlyError(
-          err,
-          "action",
-          "Gagal memindahkan laporan ke unit tujuan. Silakan coba lagi."
-        )
-      );
-    } finally {
-      setTransferLoading(false);
-    }
-  }, [selectedReport, transferTarget, transferNote, fetchReports]);
+    },
+    [fetchReports]
+  );
 
-  // Pemisahan dinamis: Dashboard hanya menampilkan laporan aktif (Terkirim, Diverifikasi, Diproses)
-  // dengan pengelompokan 1 baris representatif per grup laporan serupa.
+  // Dashboard utama menampilkan setiap laporan aktif (Terkirim, Diverifikasi, Diproses) secara individual tanpa grouping
   const activeReports = useMemo(() => {
-    const rawActive = reports.filter((item) => isActiveLaporanStatus(item.status));
-
-    const groupedBuckets = new Map<number, ReportItem[]>();
-    const ungrouped: ReportItem[] = [];
-
-    for (const item of rawActive) {
-      if (item.groupId !== null && item.groupId > 0) {
-        const bucket = groupedBuckets.get(item.groupId) ?? [];
-        bucket.push(item);
-        groupedBuckets.set(item.groupId, bucket);
-      } else {
-        ungrouped.push(item);
-      }
-    }
-
-    const collapsed: ReportItem[] = [...ungrouped];
-
-    for (const [, members] of groupedBuckets.entries()) {
-      const sortedMembers = [...members].sort((a, b) => {
-        const dateCmp = `${a.tanggal} ${a.waktu}`.localeCompare(`${b.tanggal} ${b.waktu}`);
+    return reports
+      .filter((item) => isActiveLaporanStatus(item.status))
+      .sort((a, b) => {
+        const dateCmp = `${b.tanggal} ${b.waktu}`.localeCompare(`${a.tanggal} ${a.waktu}`);
         if (dateCmp !== 0) return dateCmp;
-        return a.idRaw - b.idRaw;
+        return b.idRaw - a.idRaw;
       });
-
-      const primary =
-        sortedMembers.find(
-          (m) => m.groupPrimaryLaporanId !== null && m.idRaw === m.groupPrimaryLaporanId
-        ) ?? sortedMembers[0];
-
-      const mergedMemberIds = Array.from(
-        new Set([
-          ...primary.groupMemberIds,
-          ...sortedMembers.map((m) => m.idRaw),
-        ])
-      ).sort((a, b) => a - b);
-
-      const memberCount = Math.max(
-        primary.groupMemberCount,
-        sortedMembers.length,
-        mergedMemberIds.length
-      );
-      const uniqueReporters = Math.max(
-        primary.groupUniqueReporters,
-        new Set(sortedMembers.map((m) => m.pelaporNim).filter(Boolean)).size
-      );
-      const isGroupEscalated =
-        primary.isGroupEscalated || sortedMembers.some((m) => m.isGroupEscalated);
-
-      const fallbackMembers: LaporanGroupMember[] = sortedMembers.map((m) => ({
-        id_laporan: m.idRaw,
-        is_primary: m.idRaw === primary.idRaw,
-        nim: m.pelaporNim,
-        nama_pelapor: m.pelaporNama,
-        tipe_user: m.pelaporRole,
-        kategori_laporan: m.kategori,
-        deskripsi: m.deskripsi,
-        lokasi_kampus: m.kampus,
-        lokasi: m.lokasi,
-        tanggal_buat: m.tanggalBuatRaw || `${m.tanggal} ${m.waktu}`,
-        foto: m.fotoList.length > 0 ? m.fotoList : null,
-        status_terkini: m.status,
-        similarity_confidence: m.similarityConfidence,
-        similarity_reason: m.similarityReason,
-      }));
-
-      const groupMembers =
-        primary.groupMembers.length >= sortedMembers.length
-          ? primary.groupMembers
-          : fallbackMembers;
-
-      collapsed.push({
-        ...primary,
-        isGrouped: memberCount > 1,
-        groupMemberCount: memberCount,
-        groupUniqueReporters: uniqueReporters,
-        isGroupEscalated,
-        groupMemberIds: mergedMemberIds,
-        groupMembers,
-        groupSearchIndex: sortedMembers.map((m) => m.groupSearchIndex).join(" "),
-      });
-    }
-
-    // Urutkan laporan terbaru di atas
-    return collapsed.sort((a, b) => {
-      const dateCmp = `${b.tanggal} ${b.waktu}`.localeCompare(`${a.tanggal} ${a.waktu}`);
-      if (dateCmp !== 0) return dateCmp;
-      return b.idRaw - a.idRaw;
-    });
   }, [reports]);
 
   // Filter Data Laporan Aktif Sesuai Periode Tanggal, Bulan & Tahun serta Filter Tabel
@@ -930,7 +644,7 @@ export default function AdminDashboardPage() {
       const matchesYear =
         selectedYear === "Semua" || itemYear === selectedYear;
 
-      // 2. Pencarian (ID laporan, seluruh ID anggota grup, pelapor, fasilitas, atau lokasi)
+      // 2. Pencarian (ID laporan, pelapor, fasilitas, lokasi, atau deskripsi)
       const searchLower = debouncedSearchTerm.toLowerCase();
       const matchesSearch =
         debouncedSearchTerm === "" ||
@@ -942,7 +656,7 @@ export default function AdminDashboardPage() {
         item.kategori.toLowerCase().includes(searchLower) ||
         item.kampus.toLowerCase().includes(searchLower) ||
         item.lokasi.toLowerCase().includes(searchLower) ||
-        item.groupSearchIndex.includes(searchLower);
+        item.deskripsi.toLowerCase().includes(searchLower);
 
       // 3. Filter Lokasi Kampus (hanya aktif untuk admin lintas semua kampus)
       const matchesLokasi =
@@ -1078,7 +792,7 @@ export default function AdminDashboardPage() {
     <>
       {/* Auth Loading State */}
       {authLoading && (
-        <div className="flex h-screen w-full items-center justify-center bg-[#F3F4F6]">
+        <div className="flex flex-1 w-full items-center justify-center bg-[#F8F9FA] py-20">
           <div className="flex flex-col items-center gap-3">
             <div className="w-8 h-8 border-4 border-[#7A0C0C]/20 border-t-[#7A0C0C] rounded-full animate-spin" />
             <p className="text-slate-600 text-sm font-medium">
@@ -1089,17 +803,9 @@ export default function AdminDashboardPage() {
       )}
 
       {!authLoading && (
-        <div className="min-h-screen w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
+        <div className="flex-1 w-full bg-[#F8F9FA] text-slate-800 flex flex-col font-sans antialiased">
           {/* ------------------------------------------------------------- */}
-          {/* 1. TOP NAVBAR ADMIN */}
-          {/* ------------------------------------------------------------- */}
-          <AdminNavbar
-            adminName={adminUser.nama}
-            adminRole={adminUser.role}
-          />
-
-          {/* ------------------------------------------------------------- */}
-          {/* 2. MAIN CONTENT AREA */}
+          {/* MAIN CONTENT AREA */}
           {/* ------------------------------------------------------------- */}
           <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
             {/* Banner Notifikasi Error jika Gagal Fetch */}
@@ -1782,11 +1488,6 @@ export default function AdminDashboardPage() {
                               <span className="inline-block mt-1 text-[10px] font-medium px-2 py-0.5 rounded bg-gray-100 text-gray-600">
                                 {report.pelaporRole}
                               </span>
-                              {report.groupMemberCount > 1 && (
-                                <span className="block mt-1 text-[11px] font-semibold text-[#7A0C0C]">
-                                  +{report.groupMemberCount - 1} laporan serupa
-                                </span>
-                              )}
                             </td>
 
                             {/* Kolom Kategori Laporan (Khusus WR 2) */}
@@ -1814,17 +1515,6 @@ export default function AdminDashboardPage() {
                               <span className="text-[11px] font-medium text-gray-500 mt-1 block">
                                 {report.kampus}
                               </span>
-                              {report.groupMemberCount > 1 && (
-                                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                                  <span
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-800 border-amber-200"
-                                    title={`${report.groupMemberCount} laporan serupa tergabung (${report.groupUniqueReporters} pelapor berbeda)`}
-                                  >
-                                    <Layers className="w-3 h-3 shrink-0" />
-                                    <span>{report.groupMemberCount} Laporan Serupa</span>
-                                  </span>
-                                </div>
-                              )}
                             </td>
 
                             {/* Kolom Status */}
@@ -1906,15 +1596,6 @@ export default function AdminDashboardPage() {
                             )}
                           </div>
                         </div>
-
-                        {report.groupMemberCount > 1 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-800 border-amber-200">
-                              <Layers className="w-3 h-3 shrink-0" />
-                              <span>{report.groupMemberCount} Laporan Serupa</span>
-                            </span>
-                          </div>
-                        )}
 
                         {/* Informasi Fasilitas & Kerusakan */}
                         <div>
@@ -2036,7 +1717,7 @@ export default function AdminDashboardPage() {
           </main>
 
           {/* ------------------------------------------------------------- */}
-          {/* 7. MODAL DETAIL LAPORAN (MENDUKUNG DETAIL ANGGOTA GRUP) */}
+          {/* 7. MODAL DETAIL LAPORAN */}
           {/* ------------------------------------------------------------- */}
           {selectedReport && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
@@ -2045,28 +1726,16 @@ export default function AdminDashboardPage() {
                 <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between shrink-0 gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-[#7A0C0C]/10 text-[#7A0C0C] flex items-center justify-center font-bold shrink-0">
-                      {selectedReport.groupMemberCount > 1 ? (
-                        <Layers className="w-5 h-5" />
-                      ) : (
-                        <Inbox className="w-5 h-5" />
-                      )}
+                      <Inbox className="w-5 h-5" />
                     </div>
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-base font-bold text-gray-900">
-                          {selectedReport.groupMemberCount > 1
-                            ? "Detail Grup Laporan Serupa"
-                            : "Rincian Tiket Laporan"}
+                          Rincian Tiket Laporan
                         </h3>
                         <span className="font-mono text-xs font-bold text-[#7A0C0C]">
                           #{selectedReport.id}
                         </span>
-                        {selectedReport.groupMemberCount > 1 && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-amber-50 text-amber-800 border-amber-200">
-                            <Layers className="w-3 h-3 shrink-0" />
-                            <span>{selectedReport.groupMemberCount} Laporan Serupa</span>
-                          </span>
-                        )}
                       </div>
                       <p className="text-xs text-gray-500">
                         Masuk pada {selectedReport.tanggal} pukul{" "}
@@ -2086,447 +1755,129 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
 
-                {/* Tab Switcher untuk Tiket Tergabung dalam Grup */}
-                {selectedReport.groupMemberCount > 1 && (
-                  <div className="px-5 sm:px-6 pt-2.5 bg-slate-50/75 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-2 shrink-0">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setDetailTab("utama")}
-                        className={`px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-                          detailTab === "utama"
-                            ? "border-[#7A0C0C] text-[#7A0C0C]"
-                            : "border-transparent text-slate-500 hover:text-slate-800"
-                        }`}
-                      >
-                        Tiket Utama
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDetailTab("grup")}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer ${
-                          detailTab === "grup"
-                            ? "border-[#7A0C0C] text-[#7A0C0C]"
-                            : "border-transparent text-slate-500 hover:text-slate-800"
-                        }`}
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                        <span>
-                          Anggota Grup (
-                          {selectedReport.groupMembers.length || selectedReport.groupMemberCount})
-                        </span>
-                      </button>
+                {/* Konten Modal Scrollable */}
+                <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm">
+                  {/* Status Banner */}
+                  <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200/60 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-gray-500 font-medium">
+                        Status:
+                      </span>
+                      {getStatusBadge(selectedReport.status)}
                     </div>
-                    <div className="pb-2 flex items-center gap-2 text-[11px] font-semibold">
-                      <span className="text-slate-600">
-                        {selectedReport.groupUniqueReporters} pelapor berbeda
+                  </div>
+
+                  {/* Rincian Pelapor */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl border border-gray-100 bg-white">
+                    <div>
+                      <span className="text-xs text-gray-400 block font-medium">
+                        Nama Pelapor
+                      </span>
+                      <span className="font-semibold text-gray-900">
+                        {selectedReport.pelaporNama}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-gray-400 block font-medium">
+                        {getReporterIdentityLabel(selectedReport.pelaporNim)}
+                      </span>
+                      <span className="font-semibold text-gray-900">
+                        {selectedReport.pelaporNim} ({selectedReport.pelaporRole})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-gray-400 block font-medium">
+                        Kategori Laporan
+                      </span>
+                      <span className="font-semibold text-gray-900">
+                        {selectedReport.kategori}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-xs text-gray-400 block font-medium">
+                        Lokasi
+                      </span>
+                      <span className="font-semibold text-gray-900">
+                        {selectedReport.lokasi}
                       </span>
                     </div>
                   </div>
-                )}
 
-                {/* Konten Modal Scrollable */}
-                <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm">
-                  {detailTab === "grup" && selectedReport.groupMemberCount > 1 ? (
-                    /* Daftar Seluruh Anggota Grup */
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                        <div>
-                          <p className="font-semibold text-slate-800">
-                            Seluruh laporan serupa yang digabungkan ke tiket ini:
-                          </p>
-                          <p className="text-[11px] text-slate-500 mt-0.5">
-                            Klik salah satu laporan untuk langsung membuka halaman detail berdasarkan ID laporan tersebut.
-                          </p>
-                        </div>
-                        {selectedReport.similarityConfidence != null && (
-                          <span className="text-[11px] text-slate-500">
-                            Keyakinan verifikasi AI:{" "}
-                            <strong className="text-slate-700">
-                              {Math.round(selectedReport.similarityConfidence * 100)}%
-                            </strong>
-                          </span>
-                        )}
-                      </div>
-
-                      {loadingDetailId === selectedReport.idRaw &&
-                      selectedReport.groupMembers.length === 0 ? (
-                        <div className="py-10 flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
-                          <Loader2 className="w-5 h-5 animate-spin text-[#7A0C0C]" />
-                          <span>Memuat daftar anggota grup...</span>
-                        </div>
-                      ) : selectedReport.groupMembers.length === 0 ? (
-                        <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
-                          Data anggota grup tidak tersedia.
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-slate-200 border border-slate-200 rounded-2xl bg-white overflow-hidden">
-                          {selectedReport.groupMembers.map((member, memberIdx) => {
-                            const memberPhotos = getFotoList(member.foto)
-                              .map(getFotoUrl)
-                              .filter((url) => url.length > 0);
-                            const memberCode = formatReportId(member.id_laporan);
-
-                            return (
-                              <div
-                                key={member.id_laporan}
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => handleNavigateToMemberDetail(member.id_laporan)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    handleNavigateToMemberDetail(member.id_laporan);
-                                  }
-                                }}
-                                title={`Buka halaman detail laporan #${memberCode}`}
-                                className="group/member p-4 space-y-2.5 cursor-pointer transition-colors hover:bg-slate-50/90 active:bg-slate-100/70 focus:outline-none focus-visible:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#7A0C0C]"
-                              >
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <span className="font-mono text-xs font-bold text-[#7A0C0C] group-hover/member:underline">
-                                      #{memberCode}
-                                    </span>
-                                    {member.is_primary && (
-                                      <span className="px-2 py-0.5 rounded-md bg-[#7A0C0C]/10 text-[#7A0C0C] text-[10px] font-bold">
-                                        Tiket Utama
-                                      </span>
-                                    )}
-                                    <span className="text-xs font-bold text-slate-900">
-                                      {member.nama_pelapor}
-                                    </span>
-                                    {member.nim && (
-                                      <span className="text-[11px] font-mono text-slate-500">
-                                        ({getReporterIdentityLabel(member.nim)}: {member.nim})
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-2 text-[11px] text-slate-500">
-                                    <span>{formatDateTimeId(member.tanggal_buat)}</span>
-                                    {member.status_terkini && (
-                                      <AdminStatusBadge status={member.status_terkini} />
-                                    )}
-                                  </div>
-                                </div>
-
-                                {member.lokasi && (
-                                  <div className="flex items-start gap-1.5 text-xs text-slate-600">
-                                    <MapPin className="w-3.5 h-3.5 text-[#7A0C0C] shrink-0 mt-0.5" />
-                                    <span className="font-medium">{member.lokasi}</span>
-                                  </div>
-                                )}
-
-                                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
-                                  {member.deskripsi || "-"}
-                                </p>
-
-                                {member.similarity_reason && !member.is_primary && (
-                                  <p className="text-[11px] text-slate-500 italic">
-                                    Catatan pencocokan AI: {member.similarity_reason}
-                                  </p>
-                                )}
-
-                                <div className="flex flex-wrap items-end justify-between gap-3 pt-1">
-                                  <div className="min-w-0">
-                                    {memberPhotos.length > 0 ? (
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        {memberPhotos.map((photoUrl, photoIdx) => (
-                                          <button
-                                            key={`${member.id_laporan}-${photoIdx}`}
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setPreviewGallery({
-                                                images: memberPhotos,
-                                                index: photoIdx,
-                                                titlePrefix: `Foto Bukti #${memberCode}`,
-                                              });
-                                            }}
-                                            onKeyDown={(e) => e.stopPropagation()}
-                                            className="group relative w-24 h-20 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7A0C0C]"
-                                            title="Klik untuk melihat ukuran penuh"
-                                          >
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <img
-                                              src={getThumbnailFotoUrl(photoUrl, 300)}
-                                              alt={`Foto pelapor ${memberIdx + 1} #${photoIdx + 1}`}
-                                              loading="lazy"
-                                              decoding="async"
-                                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                            />
-                                            <span className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                              <Eye className="w-4 h-4 text-white" />
-                                            </span>
-                                          </button>
-                                        ))}
-                                      </div>
-                                    ) : loadingDetailId === selectedReport.idRaw ? (
-                                      <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                                        <Loader2 className="w-3 h-3 animate-spin" />
-                                        <span>Memuat lampiran foto anggota...</span>
-                                      </p>
-                                    ) : (
-                                      <p className="text-[11px] text-slate-400">
-                                        Tidak ada lampiran foto pada laporan ini.
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7A0C0C] group-hover/member:underline shrink-0">
-                                    <span>Lihat Detail #{memberCode}</span>
-                                    <ExternalLink className="w-3.5 h-3.5" />
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                  {/* Deskripsi Kerusakan */}
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                      Deskripsi Lengkap Kerusakan
+                    </h4>
+                    <div className="p-4 rounded-2xl bg-gray-50/70 border border-gray-200/60 text-gray-800 leading-relaxed text-sm whitespace-pre-wrap">
+                      {selectedReport.deskripsi}
                     </div>
-                  ) : (
-                    <>
-                      {/* Status Banner */}
-                      <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200/60 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs text-gray-500 font-medium">
-                            Status:
-                          </span>
-                          {getStatusBadge(selectedReport.status)}
-                        </div>
+                  </div>
 
-                        {selectedReport.groupMemberCount > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => setDetailTab("grup")}
-                            className="inline-flex items-center gap-1 text-xs font-bold text-[#7A0C0C] hover:underline cursor-pointer"
-                          >
-                            <Users className="w-3.5 h-3.5" />
-                            <span>
-                              Lihat {selectedReport.groupMemberCount} laporan serupa →
-                            </span>
-                          </button>
-                        )}
+                  {/* Lampiran Foto Bukti */}
+                  <div>
+                    <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
+                      Lampiran Bukti Foto
+                      {loadingDetailId === selectedReport.idRaw &&
+                      selectedReport.fotoList.length === 0
+                        ? ""
+                        : ` (${selectedReport.jumlahFoto} Foto)`}
+                    </h4>
+                    {loadingDetailId === selectedReport.idRaw &&
+                    selectedReport.fotoList.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/60 text-xs text-gray-500 flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
+                        <span>Memuat lampiran foto bukti...</span>
                       </div>
-
-                      {/* Rincian Pelapor */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-2xl border border-gray-100 bg-white">
-                        <div>
-                          <span className="text-xs text-gray-400 block font-medium">
-                            {selectedReport.groupMemberCount > 1
-                              ? "Nama Pelapor Pertama"
-                              : "Nama Pelapor"}
-                          </span>
-                          <span className="font-semibold text-gray-900">
-                            {selectedReport.pelaporNama}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-400 block font-medium">
-                            {getReporterIdentityLabel(selectedReport.pelaporNim)}
-                          </span>
-                          <span className="font-semibold text-gray-900">
-                            {selectedReport.pelaporNim} ({selectedReport.pelaporRole})
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-400 block font-medium">
-                            Kategori Laporan
-                          </span>
-                          <span className="font-semibold text-gray-900">
-                            {selectedReport.kategori}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs text-gray-400 block font-medium">
-                            Lokasi
-                          </span>
-                          <span className="font-semibold text-gray-900">
-                            {selectedReport.lokasi}
-                          </span>
-                        </div>
+                    ) : selectedReport.fotoList.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {selectedReport.fotoList.map((fotoItem, idx) => {
+                          const thumbUrl = getThumbnailFotoUrl(fotoItem, 480);
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setPreviewGallery({
+                                  images: selectedReport.fotoList.map(getFotoUrl),
+                                  index: idx,
+                                  titlePrefix: "Foto Bukti",
+                                })
+                              }
+                              className="group relative h-28 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 flex flex-col items-center justify-center text-xs hover:border-[#7A0C0C] transition-colors cursor-pointer"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={thumbUrl}
+                                alt={`Foto bukti ${idx + 1}`}
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                              />
+                              <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-white font-medium">
+                                Foto #{idx + 1}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
-
-                      {/* Deskripsi Kerusakan */}
-                      <div>
-                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                          Deskripsi Lengkap Kerusakan
-                        </h4>
-                        <div className="p-4 rounded-2xl bg-gray-50/70 border border-gray-200/60 text-gray-800 leading-relaxed text-sm whitespace-pre-wrap">
-                          {selectedReport.deskripsi}
-                        </div>
+                    ) : (
+                      <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/60 text-xs text-gray-400 flex items-center gap-2">
+                        <ImageIcon className="w-4 h-4 opacity-50" />
+                        <span>Tidak ada foto terlampir pada laporan ini.</span>
                       </div>
-
-                      {/* Lampiran Foto Bukti */}
-                      <div>
-                        <h4 className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">
-                          Lampiran Bukti Foto
-                          {loadingDetailId === selectedReport.idRaw &&
-                          selectedReport.fotoList.length === 0
-                            ? ""
-                            : ` (${selectedReport.jumlahFoto} Foto)`}
-                        </h4>
-                        {loadingDetailId === selectedReport.idRaw &&
-                        selectedReport.fotoList.length === 0 ? (
-                          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/60 text-xs text-gray-500 flex items-center gap-2">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#7A0C0C]" />
-                            <span>Memuat lampiran foto bukti...</span>
-                          </div>
-                        ) : selectedReport.fotoList.length > 0 ? (
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                            {selectedReport.fotoList.map((fotoItem, idx) => {
-                              const thumbUrl = getThumbnailFotoUrl(fotoItem, 480);
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewGallery({
-                                      images: selectedReport.fotoList.map(getFotoUrl),
-                                      index: idx,
-                                      titlePrefix: "Foto Bukti",
-                                    })
-                                  }
-                                  className="group relative h-28 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 flex flex-col items-center justify-center text-xs hover:border-[#7A0C0C] transition-colors cursor-pointer"
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={thumbUrl}
-                                    alt={`Foto bukti ${idx + 1}`}
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                                  />
-                                  <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-white font-medium">
-                                    Foto #{idx + 1}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="p-4 rounded-xl bg-gray-50 border border-gray-200/60 text-xs text-gray-400 flex items-center gap-2">
-                            <ImageIcon className="w-4 h-4 opacity-50" />
-                            <span>Tidak ada foto terlampir pada laporan ini.</span>
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
+                    )}
+                  </div>
 
                   {/* Opsi Pemindahan Kategori Antar Unit (Khusus Admin BPS & BLU) */}
                   {canTransferSelected && transferTarget && (
-                    <div className="p-4 rounded-2xl border border-amber-200/90 bg-amber-50/50 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="flex items-start gap-2.5">
-                          <div className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
-                            <ArrowRightLeft className="w-4 h-4" />
-                          </div>
-                          <div>
-                            <h4 className="text-xs sm:text-sm font-bold text-gray-900">
-                              Salah Kategori? Pindahkan ke Admin {transferTarget.targetUnit}
-                            </h4>
-                            <p className="text-xs text-gray-600 mt-0.5 leading-relaxed">
-                              Kirim tiket ini ke{" "}
-                              <span className="font-semibold text-gray-800">
-                                {transferTarget.targetUnitFull}
-                              </span>{" "}
-                              jika laporan seharusnya masuk kategori{" "}
-                              <span className="font-semibold text-gray-800">
-                                {transferTarget.targetKategori}
-                              </span>
-                              .
-                            </p>
-                          </div>
-                        </div>
-
-                        {!isTransferOpen && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTransferError(null);
-                              setIsTransferOpen(true);
-                            }}
-                            className="w-full sm:w-auto shrink-0 min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-300 bg-white hover:bg-amber-100/70 text-amber-800 text-xs font-bold transition-colors cursor-pointer shadow-2xs"
-                          >
-                            <ArrowRightLeft className="w-3.5 h-3.5" />
-                            <span>Pindahkan ke {transferTarget.targetUnit}</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {isTransferOpen && (
-                        <div className="pt-3 border-t border-amber-200/70 space-y-3">
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className="px-2.5 py-1 rounded-lg bg-white border border-gray-200 font-semibold text-gray-700">
-                              {transferTarget.sourceUnit} ({transferTarget.sourceKategori})
-                            </span>
-                            <ArrowRightLeft className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            <span className="px-2.5 py-1 rounded-lg bg-[#7A0C0C]/10 border border-[#7A0C0C]/20 font-bold text-[#7A0C0C]">
-                              {transferTarget.targetUnit} ({transferTarget.targetKategori})
-                            </span>
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="transfer-catatan"
-                              className="block text-xs font-semibold text-gray-700 mb-1"
-                            >
-                              Catatan Pemindahan <span className="text-gray-400 font-normal">(opsional)</span>
-                            </label>
-                            <input
-                              id="transfer-catatan"
-                              type="text"
-                              maxLength={500}
-                              value={transferNote}
-                              onChange={(e) => setTransferNote(e.target.value)}
-                              disabled={transferLoading}
-                              placeholder={`Contoh: Keluhan terkait ${transferTarget.targetKategori.toLowerCase()}, diteruskan ke ${transferTarget.targetUnit}`}
-                              className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-white text-xs sm:text-sm text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-[#7A0C0C]/30 focus:border-[#7A0C0C]"
-                            />
-                          </div>
-
-                          {transferError && (
-                            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-                              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                              <span>{transferError}</span>
-                            </div>
-                          )}
-
-                          <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsTransferOpen(false);
-                                setTransferError(null);
-                                setTransferNote("");
-                              }}
-                              disabled={transferLoading}
-                              className="min-h-[38px] px-3.5 py-1.5 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-                            >
-                              Batal
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleConfirmTransfer}
-                              disabled={transferLoading}
-                              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-60"
-                            >
-                              {transferLoading ? (
-                                <>
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Memindahkan...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Send className="w-3.5 h-3.5" />
-                                  <span>Ya, Kirim ke Admin {transferTarget.targetUnit}</span>
-                                </>
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                    <TransferReportSection
+                      key={selectedReport.idRaw}
+                      reportId={selectedReport.idRaw}
+                      reportCode={selectedReport.id}
+                      transferTarget={transferTarget}
+                      onLoadingChange={setTransferLoading}
+                      onTransferred={handleReportTransferred}
+                    />
                   )}
                 </div>
 

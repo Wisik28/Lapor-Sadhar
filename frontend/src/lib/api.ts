@@ -759,13 +759,24 @@ export const laporanApi = {
 // ─── Admin Laporan API ──────────────────────────────────────────────────────
 
 export const adminLaporanApi = {
-  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination, grouping & kontrol kolom foto */
-  async getAll(params?: { page?: number; per_page?: number; include_foto?: boolean; grouped?: boolean }) {
+  /** Mengambil seluruh laporan untuk halaman admin dengan opsi pagination, grouping, prioritas & kontrol kolom foto */
+  async getAll(params?: {
+    page?: number;
+    per_page?: number;
+    include_foto?: boolean;
+    grouped?: boolean;
+    include_grouping?: boolean;
+    include_priority?: boolean;
+  }) {
     const searchParams = new URLSearchParams();
     if (params?.page) searchParams.set("page", String(params.page));
     if (params?.per_page) searchParams.set("per_page", String(params.per_page));
     if (params?.include_foto === false) searchParams.set("include_foto", "0");
     if (params?.grouped === true) searchParams.set("grouped", "1");
+    if (params?.include_grouping === false) searchParams.set("include_grouping", "0");
+    if (params?.include_grouping === true) searchParams.set("include_grouping", "1");
+    if (params?.include_priority === false) searchParams.set("include_priority", "0");
+    if (params?.include_priority === true) searchParams.set("include_priority", "1");
 
     const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
     const response = await safeFetch(`${API_BASE_URL}/admin/laporan${query}`, {
@@ -788,8 +799,16 @@ export const adminLaporanApi = {
   },
 
   /** Mengambil detail lengkap satu laporan admin (termasuk kolom foto) secara on-demand */
-  async getById(id: number): Promise<LaporanItem | null> {
-    const response = await safeFetch(`${API_BASE_URL}/admin/laporan/${id}`, {
+  async getById(
+    id: number,
+    params?: { include_grouping?: boolean; include_priority?: boolean }
+  ): Promise<LaporanItem | null> {
+    const searchParams = new URLSearchParams();
+    if (params?.include_grouping === false) searchParams.set("include_grouping", "0");
+    if (params?.include_priority === false) searchParams.set("include_priority", "0");
+    const query = searchParams.toString() ? `?${searchParams.toString()}` : "";
+
+    const response = await safeFetch(`${API_BASE_URL}/admin/laporan/${id}${query}`, {
       method: "GET",
       headers: getAuthHeaders(true),
       cache: "no-store",
