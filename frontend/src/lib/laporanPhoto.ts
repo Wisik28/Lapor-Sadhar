@@ -22,7 +22,9 @@ export function getFotoList(foto?: string | string[] | null): string[] {
 export function getFotoUrl(foto: string): string {
   if (/^(https?:|data:image\/|blob:)/i.test(foto)) return foto;
 
-  const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api")
+  // [TEMP DISABLED - Original Localhost Config]
+  // const base = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api")
+  const base = (process.env.NEXT_PUBLIC_API_URL || "/api-backend")
     .replace(/\/api\/?$/, "");
 
   return `${base}/${foto.replace(/^\/+/, "")}`;

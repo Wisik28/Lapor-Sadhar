@@ -15,8 +15,10 @@ import {
   type ErrorContext,
 } from './networkError';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
+// [TEMP DISABLED - Original Localhost Config]
+// const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api";
 // const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://10.201.5.148:8000";
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api-backend";
 
 function getErrorMessage(
   error: unknown,
