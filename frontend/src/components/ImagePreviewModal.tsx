@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, X } from "lucide-react";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 export interface ImagePreviewModalProps {
   images: string[];
@@ -24,6 +25,8 @@ export default function ImagePreviewModal({
   const isOpen = activeIndex !== null && Boolean(images[activeIndex]);
   const total = images.length;
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (!isOpen || activeIndex === null) return;

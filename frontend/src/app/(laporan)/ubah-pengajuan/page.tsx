@@ -44,17 +44,9 @@ const STATUS_BADGE_STYLES: Record<
     badge: 'bg-blue-50 text-blue-700 border-blue-200',
     dot: 'bg-blue-500',
   },
-  'Sedang Diverifikasi': {
+  Diproses: {
     badge: 'bg-amber-50 text-amber-700 border-amber-200',
     dot: 'bg-amber-500',
-  },
-  Terverifikasi: {
-    badge: 'bg-indigo-50 text-indigo-700 border-indigo-200',
-    dot: 'bg-indigo-500',
-  },
-  Diproses: {
-    badge: 'bg-purple-50 text-purple-700 border-purple-200',
-    dot: 'bg-purple-500',
   },
   Selesai: {
     badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -391,7 +383,7 @@ function UbahPengajuanContent() {
                   </h2>
                   <p className="text-sm text-slate-500 leading-relaxed">
                     Perubahan laporan hanya dapat dilakukan saat status laporan masih{' '}
-                    <strong className="text-slate-700">Terkirim</strong> sebelum diverifikasi
+                    <strong className="text-slate-700">Terkirim</strong> sebelum diproses
                     oleh admin.
                   </p>
                 </div>
@@ -460,7 +452,7 @@ function UbahPengajuanContent() {
                     </span>
                     <span className="text-slate-300 hidden sm:inline">•</span>
                     <span className="text-amber-700 font-medium">
-                      Masih dapat diubah sebelum diverifikasi admin
+                      Masih dapat diubah sebelum diproses admin
                     </span>
                   </div>
 

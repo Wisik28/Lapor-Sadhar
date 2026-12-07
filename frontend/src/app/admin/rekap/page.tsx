@@ -10,13 +10,14 @@ import { getCurrentAuthUser } from "@/lib/auth";
 import { formatUserFriendlyError } from "@/lib/networkError";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
-  Send, Search, X, CheckCircle2, Settings, Flag,
+  Send, X, CheckCircle2, Settings, Flag,
   RefreshCw, Download, FileSpreadsheet, FileText,
   ChevronDown, ChevronUp,
 } from "lucide-react";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { getFotoList, getFotoUrl } from "@/lib/laporanPhoto";
+import { normalizeLaporanStatus, type StatusLaporanTerkini } from "@/lib/laporanStatus";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -64,7 +65,7 @@ interface RekapData {
   pct_anggaran: number;
   per_status: {
     Terkirim: number;
-    Diverifikasi: number;
+    Diverifikasi?: number;
     Diproses: number;
     Selesai: number;
     Ditolak: number;
@@ -95,19 +96,16 @@ function fmtDate(dateStr: string) {
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
 
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  "Terkirim":          { label: "Terkirim",           cls: "bg-orange-50 text-orange-600 border-orange-200" },
-  "Sedang Diverifikasi": { label: "Sedang Diverifikasi", cls: "bg-blue-50 text-blue-600 border-blue-200" },
-  "Terverifikasi":     { label: "Terverifikasi",      cls: "bg-teal-50 text-teal-600 border-teal-200" },
-  "Diverifikasi":      { label: "Terverifikasi",      cls: "bg-teal-50 text-teal-600 border-teal-200" },
-  "Diproses":          { label: "Diproses",           cls: "bg-purple-50 text-purple-600 border-purple-200" },
-  "Proses":            { label: "Diproses",           cls: "bg-purple-50 text-purple-600 border-purple-200" },
-  "Selesai":           { label: "Selesai",            cls: "bg-green-50 text-green-600 border-green-200" },
-  "Ditolak":           { label: "Ditolak",            cls: "bg-red-50 text-red-600 border-red-200" },
+const STATUS_BADGE: Record<StatusLaporanTerkini, { label: string; cls: string }> = {
+  Terkirim: { label: "Terkirim", cls: "bg-orange-50 text-orange-600 border-orange-200" },
+  Diproses: { label: "Diproses", cls: "bg-purple-50 text-purple-600 border-purple-200" },
+  Selesai:  { label: "Selesai",  cls: "bg-green-50 text-green-600 border-green-200" },
+  Ditolak:  { label: "Ditolak",  cls: "bg-red-50 text-red-600 border-red-200" },
 };
 
 function StatusBadge({ status }: { status: string }) {
-  const b = STATUS_BADGE[status] ?? { label: status, cls: "bg-gray-50 text-gray-600 border-gray-200" };
+  const normalized = normalizeLaporanStatus(status);
+  const b = STATUS_BADGE[normalized];
   return (
     <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold border ${b.cls}`}>
       {b.label}
@@ -513,58 +511,35 @@ export default function AdminRekapPage() {
   };
   const periodLabel = `${monthNames[selectedMonth] || selectedMonth}${selectedYear !== "Semua" ? " " + selectedYear : ""}`;
   const d = rekapData;
+  const countTerkirim = d?.per_status.Terkirim ?? 0;
+  const countDiproses =
+    (d?.per_status.Diproses ?? 0) + (d?.per_status.Diverifikasi ?? 0);
+  const countSelesai = d?.per_status.Selesai ?? 0;
+  const countDitolak = d?.per_status.Ditolak ?? 0;
 
-  // Donut segments
+  // Donut segments (4 status kanonik)
   const donutSegments = d ? [
-    { value: d.per_status.Terkirim,    color: "#f97316" }, // orange
-    { value: d.per_status.Diverifikasi, color: "#3b82f6" }, // blue
-    { value: d.per_status.Ditolak,     color: "#ef4444" }, // red
-    { value: d.per_status.Selesai,     color: "#10b981" }, // green
-    { value: d.per_status.Diproses,    color: "#8b5cf6" }, // purple
+    { value: countTerkirim, color: "#f97316" }, // orange
+    { value: countDiproses, color: "#8b5cf6" }, // purple
+    { value: countSelesai,  color: "#10b981" }, // green
+    { value: countDitolak,  color: "#ef4444" }, // red
   ] : [];
 
-  // Status cards data (6 cards, 3+3)
+  // Status cards data (4 cards: Terkirim, Diproses, Selesai, Ditolak)
   const statusCards = d ? [
     {
       label: "Terkirim",
-      count: d.per_status.Terkirim,
-      pctVal: pct(d.per_status.Terkirim, d.total_laporan),
+      count: countTerkirim,
+      pctVal: pct(countTerkirim, d.total_laporan),
       iconBg: "bg-orange-100",
       iconColor: "text-orange-500",
       Icon: Send,
       accentColor: "#f97316",
     },
     {
-      label: "Sedang Diverifikasi",
-      count: d.per_status.Diverifikasi,
-      pctVal: pct(d.per_status.Diverifikasi, d.total_laporan),
-      iconBg: "bg-blue-100",
-      iconColor: "text-blue-500",
-      Icon: Search,
-      accentColor: "#3b82f6",
-    },
-    {
-      label: "Ditolak",
-      count: d.per_status.Ditolak,
-      pctVal: pct(d.per_status.Ditolak, d.total_laporan),
-      iconBg: "bg-red-100",
-      iconColor: "text-red-500",
-      Icon: X,
-      accentColor: "#ef4444",
-    },
-    {
-      label: "Terverifikasi",
-      count: d.per_status.Diverifikasi,
-      pctVal: pct(d.per_status.Diverifikasi, d.total_laporan),
-      iconBg: "bg-teal-100",
-      iconColor: "text-teal-500",
-      Icon: CheckCircle2,
-      accentColor: "#14b8a6",
-    },
-    {
       label: "Diproses",
-      count: d.per_status.Diproses,
-      pctVal: pct(d.per_status.Diproses, d.total_laporan),
+      count: countDiproses,
+      pctVal: pct(countDiproses, d.total_laporan),
       iconBg: "bg-purple-100",
       iconColor: "text-purple-500",
       Icon: Settings,
@@ -572,12 +547,21 @@ export default function AdminRekapPage() {
     },
     {
       label: "Selesai",
-      count: d.per_status.Selesai,
-      pctVal: pct(d.per_status.Selesai, d.total_laporan),
+      count: countSelesai,
+      pctVal: pct(countSelesai, d.total_laporan),
       iconBg: "bg-green-100",
       iconColor: "text-green-500",
-      Icon: Flag,
+      Icon: CheckCircle2,
       accentColor: "#10b981",
+    },
+    {
+      label: "Ditolak",
+      count: countDitolak,
+      pctVal: pct(countDitolak, d.total_laporan),
+      iconBg: "bg-red-100",
+      iconColor: "text-red-500",
+      Icon: X,
+      accentColor: "#ef4444",
     },
   ] : [];
 
@@ -656,7 +640,7 @@ export default function AdminRekapPage() {
               report.tanggal_buat,
               report.lokasi_kampus || "-",
               report.lokasi,
-              report.status_terkini,
+              normalizeLaporanStatus(report.status_terkini),
               photoText,
             ];
           }),
@@ -737,7 +721,7 @@ export default function AdminRekapPage() {
             tanggalDibuat: report.tanggal_buat,
             kampus: report.lokasi_kampus || "-",
             lokasi: report.lokasi,
-            status: report.status_terkini,
+            status: normalizeLaporanStatus(report.status_terkini),
             urlGambar: urlGambarValue,
           };
         }));
@@ -840,8 +824,8 @@ export default function AdminRekapPage() {
           </div>
         ) : !d ? null : (
           <>
-            {/* ═══ ROW 1 — 6 STATUS CARDS (3 + 3) ═══════════════════════════ */}
-            <section className="grid grid-cols-3 gap-3">
+            {/* ═══ ROW 1 — 4 STATUS CARDS ═══════════════════════════════════ */}
+            <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {statusCards.map((card) => (
                 <div key={card.label}
                   className="bg-white rounded-2xl border border-slate-200/80 shadow-2xs hover:shadow-sm transition-all duration-300 hover:-translate-y-0.5 flex flex-col gap-2 overflow-hidden"
@@ -897,12 +881,10 @@ export default function AdminRekapPage() {
                   </div>
                   <div className="flex-1 space-y-2.5 min-w-0">
                     {[
-                      { label: "Terkirim",    count: d.per_status.Terkirim,    color: "#f97316" },
-                      { label: "Diverifikasi", count: d.per_status.Diverifikasi, color: "#3b82f6" },
-                      { label: "Ditolak",    count: d.per_status.Ditolak,     color: "#ef4444" },
-                      { label: "Terverifikasi", count: d.per_status.Diverifikasi, color: "#10b981" },
-                      { label: "Diproses",   count: d.per_status.Diproses,    color: "#8b5cf6" },
-                      { label: "Selesai",    count: d.per_status.Selesai,     color: "#6ee7b7" },
+                      { label: "Terkirim", count: countTerkirim, color: "#f97316" },
+                      { label: "Diproses", count: countDiproses, color: "#8b5cf6" },
+                      { label: "Selesai",  count: countSelesai,  color: "#10b981" },
+                      { label: "Ditolak",  count: countDitolak,  color: "#ef4444" },
                     ].map((item) => (
                       <div key={item.label} className="flex items-center gap-2 group">
                         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: item.color }} />

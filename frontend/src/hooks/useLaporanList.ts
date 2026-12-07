@@ -83,7 +83,7 @@ export function useLaporanList() {
 
   const getActiveLaporan = useCallback(() => {
     return state.allLaporan.filter((l) =>
-      ['Terkirim', 'Sedang Diverifikasi', 'Terverifikasi', 'Diproses'].includes(
+      ['Terkirim', 'Diproses'].includes(
         normalizeLaporanStatus(l.status_terkini)
       )
     );

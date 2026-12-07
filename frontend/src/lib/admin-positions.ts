@@ -121,10 +121,11 @@ export function isReadOnlyAdmin(user?: AdminIdentity | null): boolean {
 
 /**
  * Mengembalikan halaman awal (landing route) admin sesuai hak aksesnya.
- * Role pemantau (WR II, Kepala BLU, Kepala BPS) langsung diarahkan ke /admin/prioritas.
+ * Seluruh admin diarahkan ke /admin/dashboard (mode read-only untuk WR II, Kepala BLU, Kepala BPS).
  */
 export function getAdminHomeRoute(user?: AdminIdentity | null): string {
-  return isReadOnlyAdmin(user) ? "/admin/prioritas" : "/admin/dashboard";
+  void user;
+  return "/admin/dashboard";
 }
 
 /**

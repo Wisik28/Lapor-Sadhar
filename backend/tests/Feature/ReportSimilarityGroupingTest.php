@@ -583,7 +583,8 @@ class ReportSimilarityGroupingTest extends TestCase
             ])
             ->assertForbidden();
 
-        // 2. Aturan bisnis: tidak boleh melompat langsung dari Terkirim ke Selesai (maupun Proses / Terverifikasi)
+        // 2. Aturan bisnis: tidak boleh melompat langsung dari Terkirim ke Selesai,
+        //    dan status perantara lama (Diverifikasi/Terverifikasi) ditolak validasi.
         $this->withToken($bps1Token)
             ->patchJson("/api/admin/laporan/{$lapA->id_laporan}/status", [
                 'status_laporan'  => 'Selesai',
@@ -593,8 +594,15 @@ class ReportSimilarityGroupingTest extends TestCase
 
         $this->withToken($bps1Token)
             ->patchJson("/api/admin/laporan/{$lapA->id_laporan}/status", [
-                'status_laporan'  => 'Proses',
-                'pesan_tanggapan' => 'Mencoba lompat ke proses',
+                'status_laporan'  => 'Sedang Diverifikasi',
+                'pesan_tanggapan' => 'Status lama tidak berlaku lagi',
+            ])
+            ->assertUnprocessable();
+
+        $this->withToken($bps1Token)
+            ->patchJson("/api/admin/laporan/{$lapA->id_laporan}/status", [
+                'status_laporan'  => 'Terverifikasi',
+                'pesan_tanggapan' => 'Status lama tidak berlaku lagi',
             ])
             ->assertUnprocessable();
 
@@ -602,11 +610,9 @@ class ReportSimilarityGroupingTest extends TestCase
         $initialEtagB = $this->withToken($tokenB)->getJson('/api/laporan')->assertOk()->headers->get('ETag');
         $initialEtagC = $this->withToken($tokenC)->getJson('/api/laporan')->assertOk()->headers->get('ETag');
 
-        // 3. Jalankan urutan status yang sah secara bertahap pada tiket utama A -> otomatis tersinkron ke B & C
+        // 3. Jalankan urutan status 4-tahap yang sah secara bertahap pada tiket utama A -> otomatis tersinkron ke B & C
         $sequence = [
-            ['Sedang Diverifikasi', 'Tim BPS sedang memverifikasi engsel pintu 102.'],
-            ['Terverifikasi', 'Kerusakan terverifikasi, masuk jadwal perbaikan hari ini.'],
-            ['Proses', 'Teknisi sedang mengganti engsel pintu 102.'],
+            ['Diproses', 'Teknisi sedang mengganti engsel pintu 102.'],
             ['Selesai', 'Engsel pintu kelas 102 sudah selesai diganti dan berfungsi normal.'],
         ];
 
@@ -650,9 +656,7 @@ class ReportSimilarityGroupingTest extends TestCase
 
             $statusHistory = array_column($report['riwayat_status'], 'status_laporan');
             $this->assertContains('Terkirim', $statusHistory);
-            $this->assertContains('Sedang Diverifikasi', $statusHistory);
-            $this->assertContains('Terverifikasi', $statusHistory);
-            $this->assertContains('Proses', $statusHistory);
+            $this->assertContains('Diproses', $statusHistory);
             $this->assertContains('Selesai', $statusHistory);
         }
     }

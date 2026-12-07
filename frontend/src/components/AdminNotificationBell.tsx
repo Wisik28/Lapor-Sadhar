@@ -567,9 +567,6 @@ export default function AdminNotificationBell({
                   <p className="text-xs font-bold text-slate-700">
                     Semua laporan sudah dibaca
                   </p>
-                  <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Tidak ada laporan yang belum dibaca saat ini. Notifikasi akan muncul otomatis saat pelapor mengirim laporan baru atau merevisi pengajuan.
-                  </p>
                 </div>
               ) : (
                 <div className="p-2.5 space-y-2.5">

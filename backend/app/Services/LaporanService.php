@@ -449,25 +449,32 @@ class LaporanService
     }
 
     /**
-     * Normalisasi nama status ke tahapan kanonik untuk validasi urutan transisi status.
+     * Normalisasi nama status (termasuk data legacy Diverifikasi/Terverifikasi/Proses)
+     * ke 4 status kanonik: Terkirim, Diproses, Selesai, Ditolak.
      */
-    private function normalizeStatusStep(string $status): string
+    public static function normalizeStatus(?string $status): string
     {
-        $lower = strtolower(trim($status));
+        $lower = strtolower(trim((string) ($status ?? '')));
 
         return match ($lower) {
-            'sedang diverifikasi', 'diverifikasi' => 'Sedang Diverifikasi',
-            'terverifikasi'                       => 'Terverifikasi',
-            'proses', 'diproses'                  => 'Proses',
-            'selesai'                             => 'Selesai',
-            'ditolak'                             => 'Ditolak',
-            default                               => 'Terkirim',
+            'proses', 'diproses', 'sedang diverifikasi', 'diverifikasi', 'terverifikasi' => 'Diproses',
+            'selesai' => 'Selesai',
+            'ditolak' => 'Ditolak',
+            default   => 'Terkirim',
         };
     }
 
     /**
-     * Pastikan perubahan status mengikuti urutan bertahap yang sah
-     * (tidak boleh melompat langsung dari Terkirim ke Selesai, dst.).
+     * Normalisasi nama status ke tahapan kanonik untuk validasi urutan transisi status.
+     */
+    private function normalizeStatusStep(string $status): string
+    {
+        return self::normalizeStatus($status);
+    }
+
+    /**
+     * Pastikan perubahan status mengikuti urutan bertahap yang sah:
+     * Terkirim -> Diproses / Ditolak -> Selesai (Ditolak bersifat final).
      */
     private function validateStatusTransition(string $currentStatus, string $targetStatus): void
     {
@@ -475,12 +482,10 @@ class LaporanService
         $targetStep = $this->normalizeStatusStep($targetStatus);
 
         $allowedTargets = match ($currentStep) {
-            'Terkirim'            => ['Terkirim', 'Sedang Diverifikasi', 'Ditolak'],
-            'Sedang Diverifikasi' => ['Sedang Diverifikasi', 'Terverifikasi', 'Ditolak'],
-            'Terverifikasi'       => ['Terverifikasi', 'Proses', 'Ditolak'],
-            'Proses'              => ['Proses', 'Selesai', 'Ditolak'],
-            'Selesai'             => ['Selesai'],
-            default               => [],
+            'Terkirim' => ['Terkirim', 'Diproses', 'Ditolak'],
+            'Diproses' => ['Diproses', 'Selesai', 'Ditolak'],
+            'Selesai'  => ['Selesai'],
+            default    => [],
         };
 
         if (! in_array($targetStep, $allowedTargets, true)) {
@@ -514,6 +519,7 @@ class LaporanService
             }
 
             $this->validateStatusTransition($latestStatus, $status);
+            $canonicalStatus = self::normalizeStatus($status);
 
             $now = now();
             $targetLaporans = collect([$laporan]);
@@ -546,7 +552,7 @@ class LaporanService
             foreach ($targetLaporans as $target) {
                 $statusRecord = Status::create([
                     'id_laporan'      => $target->id_laporan,
-                    'status_laporan'  => $status,
+                    'status_laporan'  => $canonicalStatus,
                     'tanggal_merubah' => $now,
                 ]);
 
@@ -679,11 +685,10 @@ class LaporanService
         }])->where('nim', $nim)->get();
 
         $statusCounts = [
-            'Terkirim'     => 0,
-            'Diverifikasi' => 0,
-            'Diproses'     => 0,
-            'Selesai'      => 0,
-            'Ditolak'      => 0,
+            'Terkirim' => 0,
+            'Diproses' => 0,
+            'Selesai'  => 0,
+            'Ditolak'  => 0,
         ];
 
         $kategoriCounts = [
@@ -694,7 +699,7 @@ class LaporanService
         $bulanCounts = [];
 
         foreach ($laporans as $laporan) {
-            $terkini = $laporan->statuses->first()?->status_laporan ?? 'Terkirim';
+            $terkini = self::normalizeStatus($laporan->statuses->first()?->status_laporan);
             if (isset($statusCounts[$terkini])) {
                 $statusCounts[$terkini]++;
             }
@@ -728,7 +733,7 @@ class LaporanService
             'per_status'       => $statusCounts,
             'per_kategori'     => $kategoriCounts,
             'per_bulan'        => $bulanFormatted,
-            'laporan_aktif'    => $statusCounts['Terkirim'] + $statusCounts['Diverifikasi'] + $statusCounts['Diproses'],
+            'laporan_aktif'    => $statusCounts['Terkirim'] + $statusCounts['Diproses'],
             'laporan_selesai'  => $statusCounts['Selesai'],
             'laporan_ditolak'  => $statusCounts['Ditolak'],
         ];
@@ -858,7 +863,7 @@ class LaporanService
             'group_id'          => $laporan->group_id ? (int) $laporan->group_id : null,
             'foto'              => $laporan->foto,
             'pesan_tanggapan'   => $laporan->pesan_tanggapan ?? '',
-            'status_terkini'    => $latestStatus?->status_laporan ?? 'Terkirim',
+            'status_terkini'    => self::normalizeStatus($latestStatus?->status_laporan),
             'riwayat_status'    => $laporan->statuses,
         ];
     }

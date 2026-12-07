@@ -58,7 +58,7 @@ export interface AuthResponse {
 export interface StatusLaporan {
   id_status: number;
   id_laporan: number;
-  status_laporan: "Terkirim" | "Diverifikasi" | "Sedang Diverifikasi" | "Terverifikasi" | "Proses" | "Diproses" | "Selesai" | "Ditolak";
+  status_laporan: string;
   tanggal_merubah: string;
 }
 
@@ -106,7 +106,7 @@ export interface LaporanItem {
   lokasi: string;
   foto?: string | string[] | null;
   has_foto?: boolean;
-  status_terkini: "Terkirim" | "Diverifikasi" | "Sedang Diverifikasi" | "Terverifikasi" | "Proses" | "Diproses" | "Selesai" | "Ditolak";
+  status_terkini: string;
   riwayat_status: StatusLaporan[];
   pesan_tanggapan?: string | null;
   priority_score?: number;

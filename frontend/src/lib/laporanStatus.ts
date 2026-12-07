@@ -1,11 +1,13 @@
 export type StatusLaporanTerkini =
   | "Terkirim"
-  | "Sedang Diverifikasi"
-  | "Terverifikasi"
   | "Diproses"
   | "Selesai"
   | "Ditolak";
 
+/**
+ * Normalisasi status laporan (termasuk data legacy Diverifikasi/Terverifikasi/Proses)
+ * ke 4 status kanonik: Terkirim -> Diproses / Ditolak -> Selesai.
+ */
 export function normalizeLaporanStatus(value?: string | null): StatusLaporanTerkini {
   const status = (value ?? "Terkirim")
     .trim()
@@ -15,18 +17,12 @@ export function normalizeLaporanStatus(value?: string | null): StatusLaporanTerk
 
   if (status.includes("tolak")) return "Ditolak";
   if (status.includes("selesai")) return "Selesai";
-  if (status.includes("proses") || status.includes("kerja")) return "Diproses";
-
   if (
-    status.includes("sedang verifikasi") ||
-    status.includes("sedang diverifikasi") ||
-    (status.includes("verifikasi") && !status.includes("terverifikasi"))
+    status.includes("proses") ||
+    status.includes("kerja") ||
+    status.includes("verifikasi")
   ) {
-    return "Sedang Diverifikasi";
-  }
-
-  if (status.includes("terverifikasi") || status === "diverifikasi") {
-    return "Terverifikasi";
+    return "Diproses";
   }
 
   return "Terkirim";
@@ -42,8 +38,8 @@ export function isArchivedLaporanStatus(value?: string | null): boolean {
 }
 
 /**
- * Mengembalikan true jika laporan masih aktif (Terkirim, Sedang Diverifikasi,
- * Terverifikasi/Diverifikasi, atau Diproses) sehingga ditampilkan di Dashboard.
+ * Mengembalikan true jika laporan masih aktif (Terkirim atau Diproses)
+ * sehingga ditampilkan di Dashboard.
  */
 export function isActiveLaporanStatus(value?: string | null): boolean {
   return !isArchivedLaporanStatus(value);

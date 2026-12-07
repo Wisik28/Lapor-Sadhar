@@ -20,7 +20,7 @@ class UpdateStatusLaporanRequest extends FormRequest
             'status_laporan' => [
                 'required',
                 'string',
-                'in:Terkirim,Diverifikasi,Diproses,Selesai,Ditolak'
+                'in:Terkirim,Proses,Diproses,Selesai,Ditolak'
             ],
             'pesan_tanggapan' => 'nullable|string|max:2000',
         ];
@@ -30,7 +30,7 @@ class UpdateStatusLaporanRequest extends FormRequest
     {
         return [
             'status_laporan.required' => 'Status laporan wajib diisi.',
-            'status_laporan.in'       => 'Status harus salah satu dari: Terkirim, Diverifikasi, Diproses, Selesai, Ditolak.',
+            'status_laporan.in'       => 'Status harus salah satu dari: Terkirim, Diproses, Selesai, Ditolak.',
             'pesan_tanggapan.max'     => 'Pesan tanggapan maksimal 2000 karakter.',
         ];
     }

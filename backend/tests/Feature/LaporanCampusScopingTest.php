@@ -6,6 +6,7 @@ use App\Models\Admin;
 use App\Models\AdminSession;
 use App\Models\Laporan;
 use App\Models\Pelapor;
+use App\Models\Status;
 use App\Models\UserMahasiswa;
 use App\Models\UserSession;
 use Database\Seeders\AdminSeeder;
@@ -151,10 +152,10 @@ class LaporanCampusScopingTest extends TestCase
 
         // BPS 1 tidak bisa mengakses/mengubah laporan Kampus 2 atau Kebersihan Kampus 1
         $this->withToken($bps1Token)->patchJson("/api/admin/laporan/{$reports['k1_kebersihan']}/status", [
-            'status_laporan' => 'Sedang Diverifikasi',
+            'status_laporan' => 'Diproses',
         ])->assertForbidden();
         $this->withToken($bps1Token)->patchJson("/api/admin/laporan/{$reports['k2_fasilitas']}/status", [
-            'status_laporan' => 'Sedang Diverifikasi',
+            'status_laporan' => 'Diproses',
         ])->assertForbidden();
         $this->withToken($bps1Token)->getJson("/api/admin/priority/reports/{$reports['k2_fasilitas']}")->assertForbidden();
         $this->withToken($bps1Token)->patchJson("/api/admin/priority/reports/{$reports['k2_fasilitas']}/severity", [
@@ -163,7 +164,7 @@ class LaporanCampusScopingTest extends TestCase
 
         // BPS 1 bisa mengubah laporan Kampus 1 & Fasilitas
         $this->withToken($bps1Token)->patchJson("/api/admin/laporan/{$reports['k1_fasilitas']}/status", [
-            'status_laporan' => 'Sedang Diverifikasi',
+            'status_laporan' => 'Diproses',
             'pesan_tanggapan' => 'Laporan sedang ditindaklanjuti.',
         ])->assertOk();
 
@@ -172,7 +173,7 @@ class LaporanCampusScopingTest extends TestCase
             ->assertOk()
             ->json('data');
         $updatedAdminReport = collect($adminReports)->firstWhere('id_laporan', $reports['k1_fasilitas']);
-        $this->assertSame('Sedang Diverifikasi', $updatedAdminReport['status_terkini']);
+        $this->assertSame('Diproses', $updatedAdminReport['status_terkini']);
         $this->assertSame('Laporan sedang ditindaklanjuti.', $updatedAdminReport['pesan_tanggapan']);
         $this->assertSame('https://example.com/bukti-laporan.jpg', $updatedAdminReport['foto']);
 
@@ -181,7 +182,7 @@ class LaporanCampusScopingTest extends TestCase
             ->assertOk()
             ->json('data');
         $updatedUserReport = collect($userReports)->firstWhere('id_laporan', $reports['k1_fasilitas']);
-        $this->assertSame('Sedang Diverifikasi', $updatedUserReport['status_terkini']);
+        $this->assertSame('Diproses', $updatedUserReport['status_terkini']);
         $this->assertSame('Laporan sedang ditindaklanjuti.', $updatedUserReport['pesan_tanggapan']);
         $this->assertSame('https://example.com/bukti-laporan.jpg', $updatedUserReport['foto']);
 
@@ -225,17 +226,29 @@ class LaporanCampusScopingTest extends TestCase
         $this->assertSame(array_values($reports), $wr2Ids);
 
         // Wakil Rektor II, Kepala Biro BLU, dan Kepala Biro BPS dapat memantau laporan,
-        // tetapi tidak dapat melakukan aksi perubahan status maupun prioritas.
+        // tetapi tidak dapat melakukan aksi perubahan status, pindah kategori, hitung ulang prioritas, maupun severity.
         $this->withToken($wr2Token)->patchJson("/api/admin/laporan/{$reports['k1_kebersihan']}/status", [
             'status_laporan' => 'Selesai',
             'pesan_tanggapan' => 'Tidak boleh disimpan oleh WR II',
         ])->assertForbidden();
         $this->withToken($kepalaBluToken)->patchJson("/api/admin/laporan/{$reports['k1_kebersihan']}/status", [
-            'status_laporan' => 'Sedang Diverifikasi',
+            'status_laporan' => 'Diproses',
         ])->assertForbidden();
         $this->withToken($kepalaBpsToken)->patchJson("/api/admin/laporan/{$reports['k1_fasilitas']}/status", [
-            'status_laporan' => 'Sedang Diverifikasi',
+            'status_laporan' => 'Diproses',
         ])->assertForbidden();
+        $this->withToken($wr2Token)->patchJson("/api/admin/laporan/{$reports['k1_fasilitas']}/kategori", [
+            'kategori_laporan' => 'Kebersihan',
+        ])->assertForbidden();
+        $this->withToken($kepalaBluToken)->patchJson("/api/admin/laporan/{$reports['k1_kebersihan']}/kategori", [
+            'kategori_laporan' => 'Fasilitas',
+        ])->assertForbidden();
+        $this->withToken($kepalaBpsToken)->patchJson("/api/admin/laporan/{$reports['k1_fasilitas']}/kategori", [
+            'kategori_laporan' => 'Kebersihan',
+        ])->assertForbidden();
+        $this->withToken($wr2Token)->postJson('/api/admin/priority/recalculate')->assertForbidden();
+        $this->withToken($kepalaBluToken)->postJson('/api/admin/priority/recalculate')->assertForbidden();
+        $this->withToken($kepalaBpsToken)->postJson('/api/admin/priority/recalculate')->assertForbidden();
         $this->withToken($kepalaBluToken)->patchJson("/api/admin/priority/reports/{$reports['k1_kebersihan']}/severity", [
             'severity_level' => 'berat',
         ])->assertForbidden();
@@ -251,5 +264,87 @@ class LaporanCampusScopingTest extends TestCase
         $this->assertSame('Kampus 3', Laporan::inferCampusFromLokasi('Kampus III, Kelas K.205'));
         $this->assertSame('Kampus 4', Laporan::inferCampusFromLokasi('Kampus IV Kotabaru'));
         $this->assertSame('Kampus 3', Laporan::inferCampusFromLokasi('Ruang kelas tanpa keterangan', 'Kampus 3'));
+    }
+
+    public function test_legacy_diverifikasi_and_terverifikasi_statuses_normalize_and_transition_safely(): void
+    {
+        $this->app->make(AdminSeeder::class)->run();
+        $this->createUserToken('235314199');
+        $bps1Token = $this->createAdminToken('kepala_bagian_bps_1');
+
+        $legacyDiv = Laporan::withoutEvents(function () {
+            $lap = Laporan::create([
+                'nim'              => '235314199',
+                'kategori_laporan' => 'Fasilitas',
+                'deskripsi'        => 'Lampu kelas mati',
+                'tanggal_kejadian' => now()->toDateString(),
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang 101',
+                'tanggal_buat'     => now()->subDay(),
+            ]);
+
+            Status::create([
+                'id_laporan'      => $lap->id_laporan,
+                'status_laporan'  => 'Sedang Diverifikasi',
+                'tanggal_merubah' => now(),
+            ]);
+
+            return $lap;
+        });
+
+        $legacyTerv = Laporan::withoutEvents(function () {
+            $lap = Laporan::create([
+                'nim'              => '235314199',
+                'kategori_laporan' => 'Fasilitas',
+                'deskripsi'        => 'Kipas angin rusak',
+                'tanggal_kejadian' => now()->toDateString(),
+                'lokasi_kampus'    => 'Kampus 1',
+                'lokasi'           => 'Kampus I, Ruang 102',
+                'tanggal_buat'     => now()->subDay(),
+            ]);
+
+            Status::create([
+                'id_laporan'      => $lap->id_laporan,
+                'status_laporan'  => 'Terverifikasi',
+                'tanggal_merubah' => now(),
+            ]);
+
+            return $lap;
+        });
+
+        // 1. Rekap admin hanya mengembalikan 4 kunci status dan menggabungkan data legacy ke Diproses
+        $rekap = $this->withToken($bps1Token)
+            ->getJson('/api/admin/rekap')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(['Terkirim', 'Diproses', 'Selesai', 'Ditolak'], array_keys($rekap['per_status']));
+        $this->assertSame(2, $rekap['per_status']['Diproses']);
+        $this->assertSame(2, $rekap['total_aktif']);
+
+        // 2. Data legacy dapat melanjutkan transisi ke Selesai / Ditolak tanpa error
+        $this->withToken($bps1Token)
+            ->patchJson("/api/admin/laporan/{$legacyDiv->id_laporan}/status", [
+                'status_laporan'  => 'Selesai',
+                'pesan_tanggapan' => 'Lampu sudah diganti.',
+            ])
+            ->assertOk();
+
+        $this->withToken($bps1Token)
+            ->patchJson("/api/admin/laporan/{$legacyTerv->id_laporan}/status", [
+                'status_laporan'  => 'Ditolak',
+                'pesan_tanggapan' => 'Duplikat laporan sebelumnya.',
+            ])
+            ->assertOk();
+
+        // 3. Rekap setelah transisi mencatat 1 Selesai dan 1 Ditolak
+        $rekapAfter = $this->withToken($bps1Token)
+            ->getJson('/api/admin/rekap')
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame(0, $rekapAfter['per_status']['Diproses']);
+        $this->assertSame(1, $rekapAfter['per_status']['Selesai']);
+        $this->assertSame(1, $rekapAfter['per_status']['Ditolak']);
     }
 }

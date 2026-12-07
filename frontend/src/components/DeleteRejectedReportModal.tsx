@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertCircle, AlertTriangle, Loader2, MapPin, Trash2 } from "lucide-react";
 import { adminLaporanApi } from "@/lib/api";
 import { formatUserFriendlyError } from "@/lib/networkError";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 export interface DeleteRejectedReportTarget {
   id_laporan: number;
@@ -32,6 +33,21 @@ export function DeleteRejectedReportModal({
     targetId: number;
     message: string;
   } | null>(null);
+
+  const isVisible = isOpen && Boolean(report);
+  useBodyScrollLock(isVisible);
+
+  useEffect(() => {
+    if (!isVisible) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !deleting) {
+        setErrorState(null);
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isVisible, deleting, onClose]);
 
   if (!isOpen || !report) {
     return null;

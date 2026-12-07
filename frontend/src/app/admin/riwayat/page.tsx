@@ -21,6 +21,7 @@ import {
   getThumbnailFotoUrl,
 } from "@/lib/laporanPhoto";
 import { isArchivedLaporanStatus } from "@/lib/laporanStatus";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
@@ -42,13 +43,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-type StatusValue =
-  | "Terkirim"
-  | "Sedang Diverifikasi"
-  | "Terverifikasi"
-  | "Proses"
-  | "Selesai"
-  | "Ditolak";
+type StatusValue = "Terkirim" | "Diproses" | "Selesai" | "Ditolak";
 
 interface RiwayatStatus {
   id_status?: number;
@@ -83,9 +78,7 @@ const ARCHIVED_STATUS_LIST: StatusValue[] = ["Selesai", "Ditolak"];
 
 const STATUS_LABEL: Record<StatusValue, string> = {
   Terkirim: "Terkirim",
-  "Sedang Diverifikasi": "Sedang Diverifikasi",
-  Terverifikasi: "Terverifikasi",
-  Proses: "Diproses",
+  Diproses: "Diproses",
   Selesai: "Selesai",
   Ditolak: "Ditolak",
 };
@@ -108,12 +101,15 @@ const BULAN_OPTIONS = [
 function normalizeStatus(value?: string): StatusValue {
   const status = (value ?? "Terkirim").trim().toLowerCase();
 
-  if (status === "sedang diverifikasi") return "Sedang Diverifikasi";
-  if (status === "terverifikasi" || status === "diverifikasi")
-    return "Terverifikasi";
-  if (status === "proses" || status === "diproses") return "Proses";
-  if (status === "selesai") return "Selesai";
-  if (status === "ditolak") return "Ditolak";
+  if (status.includes("tolak")) return "Ditolak";
+  if (status.includes("selesai")) return "Selesai";
+  if (
+    status.includes("proses") ||
+    status.includes("kerja") ||
+    status.includes("verifikasi")
+  ) {
+    return "Diproses";
+  }
 
   return "Terkirim";
 }
@@ -122,12 +118,8 @@ function getStatusBadgeClass(status: StatusValue): string {
   switch (status) {
     case "Terkirim":
       return "bg-blue-100 text-blue-700 border-blue-200";
-    case "Sedang Diverifikasi":
-      return "bg-amber-100 text-amber-700 border-amber-200";
-    case "Terverifikasi":
-      return "bg-indigo-100 text-indigo-700 border-indigo-200";
-    case "Proses":
-      return "bg-purple-100 text-[#7A0C0C] border-purple-200";
+    case "Diproses":
+      return "bg-amber-100 text-amber-800 border-amber-200";
     case "Selesai":
       return "bg-green-100 text-green-700 border-green-200";
     case "Ditolak":
@@ -200,7 +192,7 @@ export default function AdminRiwayatLaporanPage() {
 
   useEffect(() => {
     if (isRestrictedRole) {
-      router.replace("/admin/prioritas");
+      router.replace("/admin/dashboard");
     }
   }, [isRestrictedRole, router]);
 
@@ -220,6 +212,21 @@ export default function AdminRiwayatLaporanPage() {
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] =
     useState<DeleteRejectedReportTarget | null>(null);
+
+  useBodyScrollLock(Boolean(selectedDetail));
+
+  useEffect(() => {
+    if (!selectedDetail || previewPhotoIndex !== null || deleteTarget !== null) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedDetail(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedDetail, previewPhotoIndex, deleteTarget]);
   const [pageSuccess, setPageSuccess] = useState("");
   const photoCacheRef = useRef<
     Record<number, { foto: string | string[] | null; updatedKey: string }>
@@ -546,10 +553,8 @@ export default function AdminRiwayatLaporanPage() {
 
   const stepsProgres: { key: StatusValue; label: string; num: number }[] = [
     { key: "Terkirim", label: "Terkirim", num: 1 },
-    { key: "Sedang Diverifikasi", label: "Sedang Diverifikasi", num: 2 },
-    { key: "Terverifikasi", label: "Terverifikasi", num: 3 },
-    { key: "Proses", label: "Diproses", num: 4 },
-    { key: "Selesai", label: "Selesai", num: 5 },
+    { key: "Diproses", label: "Diproses", num: 2 },
+    { key: "Selesai", label: "Selesai", num: 3 },
   ];
 
   if (isRestrictedRole) {
@@ -891,8 +896,17 @@ export default function AdminRiwayatLaporanPage() {
 
       {/* Modal Detail Laporan */}
       {selectedDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden my-8 max-h-[90vh] flex flex-col border border-slate-100">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Detail Laporan #${selectedDetail.id_laporan}`}
+          onClick={() => setSelectedDetail(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col border border-slate-100"
+          >
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50 shrink-0">
               <div>
                 <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
@@ -913,7 +927,7 @@ export default function AdminRiwayatLaporanPage() {
               </div>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-6 text-xs sm:text-sm">
+            <div className="p-6 overflow-y-auto overscroll-contain space-y-6 text-xs sm:text-sm">
               {checkCanEditStatus(selectedDetail) && statusSekarang === "Ditolak" ? (
                 <div className="bg-red-50/80 p-3.5 rounded-2xl border border-red-200 flex items-center gap-2.5 text-red-800 text-xs">
                   <Lock className="w-4 h-4 text-red-600 shrink-0" />
@@ -1108,45 +1122,65 @@ export default function AdminRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                  {stepsProgres.map((st) => {
-                    const isCurrent = statusSekarang === st.key;
-                    return (
-                      <div
-                        key={st.key}
-                        className={`p-3 rounded-2xl border text-left transition-all ${
-                          isCurrent
-                            ? "bg-red-50/60 border-red-200 text-red-900 shadow-2xs"
-                            : "bg-slate-50/70 border-slate-200/80 text-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span
-                            className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
-                              isCurrent
-                                ? "bg-red-700 text-white"
-                                : "bg-slate-200 text-slate-600"
-                            }`}
-                          >
-                            {st.num}
-                          </span>
-                          {isCurrent && (
-                            <span className="text-[9px] font-extrabold uppercase text-red-600 tracking-wider">
-                              SAAT INI
-                            </span>
-                          )}
-                        </div>
-                        <p
-                          className={`text-xs font-bold ${
-                            isCurrent ? "text-red-900" : "text-slate-600"
+                {statusSekarang === "Ditolak" ? (
+                  <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-red-700">
+                    <div className="flex items-center gap-2 font-bold text-xs sm:text-sm">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Laporan Ditolak</span>
+                    </div>
+                    <p className="mt-1 text-xs text-red-600">
+                      Laporan tidak dilanjutkan ke tahap penanganan.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {stepsProgres.map((st, idx) => {
+                      const currentIdx = stepsProgres.findIndex((s) => s.key === statusSekarang);
+                      const isCurrent = statusSekarang === st.key;
+                      const isCompleted = currentIdx > idx;
+                      return (
+                        <div
+                          key={st.key}
+                          className={`p-3 rounded-2xl border text-left transition-all ${
+                            isCurrent || isCompleted
+                              ? "bg-red-50/60 border-red-200 text-red-900 shadow-2xs"
+                              : "bg-slate-50/70 border-slate-200/80 text-slate-500"
                           }`}
                         >
-                          {st.label}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span
+                              className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                isCompleted
+                                  ? "bg-emerald-600 text-white"
+                                  : isCurrent
+                                    ? "bg-red-700 text-white"
+                                    : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {isCompleted ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                st.num
+                              )}
+                            </span>
+                            {isCurrent && (
+                              <span className="text-[9px] font-extrabold uppercase text-red-600 tracking-wider">
+                                SAAT INI
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-xs font-bold ${
+                              isCurrent || isCompleted ? "text-red-900" : "text-slate-600"
+                            }`}
+                          >
+                            {st.label}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="pt-2 border-t border-slate-100 space-y-3">

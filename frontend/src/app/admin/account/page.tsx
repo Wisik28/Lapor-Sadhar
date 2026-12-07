@@ -442,9 +442,7 @@ export default function AdminAccountPage() {
 
   const readOnly = isReadOnlyAdmin(user);
   const backHref = getAdminHomeRoute(user);
-  const backLabel = readOnly
-    ? "Kembali ke Prioritas"
-    : "Kembali ke Dashboard";
+  const backLabel = "Kembali ke Dashboard";
 
   const handleLogout = async () => {
     if (isLoggingOut) return;

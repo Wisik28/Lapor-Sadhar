@@ -66,7 +66,7 @@ class AdminAuthTest extends TestCase
             'jabatan' => 'kepala_blu',
         ])->assertOk()
             ->assertJsonPath('user.role_detail', 'BLU')
-            ->assertJsonPath('redirect_to', '/admin/prioritas');
+            ->assertJsonPath('redirect_to', '/admin/dashboard');
 
         $this->withToken($login->json('token'))
             ->getJson('/api/admin/me')
@@ -104,7 +104,7 @@ class AdminAuthTest extends TestCase
             'jabatan' => 'wakil_rektor_ii',
         ])->assertOk()
             ->assertJsonPath('user.role_detail', 'BOTH')
-            ->assertJsonPath('redirect_to', '/admin/prioritas');
+            ->assertJsonPath('redirect_to', '/admin/dashboard');
 
         $this->withToken($login->json('token'))
             ->getJson('/api/admin/me')
@@ -121,7 +121,7 @@ class AdminAuthTest extends TestCase
             ->assertJsonPath('user.role_detail', 'BOTH');
     }
 
-    public function test_login_redirects_read_only_admins_to_prioritas_and_campus_admins_to_dashboard(): void
+    public function test_login_redirects_all_admins_including_read_only_admins_to_dashboard(): void
     {
         $kepalaBps = Admin::create([
             'nama_admin' => 'Kepala Biro BPS',
@@ -145,7 +145,7 @@ class AdminAuthTest extends TestCase
             'username' => $kepalaBps->username,
             'password' => 'Initial-pass-123',
             'jabatan' => 'kepala_bps',
-        ])->assertOk()->assertJsonPath('redirect_to', '/admin/prioritas');
+        ])->assertOk()->assertJsonPath('redirect_to', '/admin/dashboard');
 
         $this->postJson('/api/admin/login', [
             'username' => $kabagBlu1->username,

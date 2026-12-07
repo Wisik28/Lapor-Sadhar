@@ -67,7 +67,7 @@ class AdminAuthController extends Controller
             'token' => $plainToken,
             'expires_at' => $expiresAt->toIso8601String(),
             'user' => $this->adminData($admin),
-            'redirect_to' => $admin->isReadOnlyAdmin() ? '/admin/prioritas' : '/admin/dashboard',
+            'redirect_to' => '/admin/dashboard',
         ]);
     }
 

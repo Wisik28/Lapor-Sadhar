@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
@@ -30,6 +30,34 @@ export default function AdminNavbar({
   const router = useRouter();
   const { user: contextUser } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!profileDropdownOpen) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        dropdownRef.current &&
+        !dropdownRef.current.contains(event.target as Node)
+      ) {
+        setProfileDropdownOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setProfileDropdownOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [profileDropdownOpen]);
 
   const normalizedPath = pathname?.replace(/\/+$/, "") || "/";
   const adminUser = contextUser?.role === "Admin" ? contextUser : null;
@@ -67,11 +95,7 @@ export default function AdminNavbar({
     ];
 
     if (isReadOnly) {
-      return allLinks.filter(
-        (item) =>
-          item.href !== "/admin/dashboard" &&
-          item.href !== "/admin/riwayat"
-      );
+      return allLinks.filter((item) => item.href !== "/admin/riwayat");
     }
 
     return allLinks;
@@ -86,7 +110,7 @@ export default function AdminNavbar({
           {/* Sisi Kiri: Logo Lapor Sadhar */}
           <div className="flex items-center gap-3 lg:flex-1 min-w-0">
             <Link
-              href={isReadOnly ? "/admin/prioritas" : "/admin/dashboard"}
+              href="/admin/dashboard"
               className="flex items-center gap-2.5 group focus:outline-none shrink-0"
             >
               <div className="w-9 h-9 rounded-full bg-amber-50 border border-amber-200/80 flex items-center justify-center p-1 shadow-2xs transition-transform group-hover:scale-105 shrink-0">
@@ -139,33 +163,89 @@ export default function AdminNavbar({
             {/* Ikon Lonceng Notifikasi Real-time */}
             <AdminNotificationBell isReadOnly={isReadOnly} />
 
-            {/* Logo Admin: Akses Langsung ke Halaman Akun */}
-            <Link
-              href="/admin/account"
-              title="Akun"
-              aria-label="Halaman Akun Admin"
-              aria-current={isAccountActive ? "page" : undefined}
-              className="flex flex-col items-center justify-center group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C]/40 rounded-lg cursor-pointer p-1 transition-transform"
-            >
-              <div
-                className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all shadow-2xs ${
-                  isAccountActive
-                    ? "border-[#7A0C0C] bg-[#7A0C0C]/10 text-[#7A0C0C]"
-                    : "border-slate-300 bg-white text-slate-700 group-hover:border-[#7A0C0C] group-hover:bg-[#7A0C0C]/5 group-hover:text-[#7A0C0C] group-hover:scale-105"
-                }`}
+            {/* Profile Avatar & Card Ringkas (Nama Admin, Profil, Keluar Akun) */}
+            <div className="relative" ref={dropdownRef}>
+              <button
+                type="button"
+                onClick={() => setProfileDropdownOpen((prev) => !prev)}
+                title="Profil Admin"
+                aria-label="Menu Profil Admin"
+                aria-expanded={profileDropdownOpen}
+                aria-haspopup="menu"
+                className="flex flex-col items-center justify-center group focus:outline-none focus-visible:ring-2 focus-visible:ring-[#7A0C0C]/40 rounded-lg cursor-pointer p-1 transition-transform"
               >
-                <User className="w-4 h-4" />
-              </div>
-              <span
-                className={`text-[11px] font-semibold mt-0.5 leading-none transition-colors ${
-                  isAccountActive
-                    ? "text-[#7A0C0C]"
-                    : "text-slate-700 group-hover:text-[#7A0C0C]"
-                }`}
-              >
-                Admin
-              </span>
-            </Link>
+                <div
+                  className={`w-8 h-8 rounded-full border flex items-center justify-center transition-all shadow-2xs ${
+                    profileDropdownOpen || isAccountActive
+                      ? "border-[#7A0C0C] bg-[#7A0C0C]/10 text-[#7A0C0C]"
+                      : "border-slate-300 bg-white text-slate-700 group-hover:border-[#7A0C0C] group-hover:bg-[#7A0C0C]/5 group-hover:text-[#7A0C0C] group-hover:scale-105"
+                  }`}
+                >
+                  <User className="w-4 h-4" />
+                </div>
+                <span
+                  className={`text-[11px] font-semibold mt-0.5 leading-none transition-colors ${
+                    profileDropdownOpen || isAccountActive
+                      ? "text-[#7A0C0C]"
+                      : "text-slate-700 group-hover:text-[#7A0C0C]"
+                  }`}
+                >
+                  Admin
+                </span>
+              </button>
+
+              {profileDropdownOpen && (
+                <div
+                  role="menu"
+                  aria-label="Menu Profil Admin"
+                  className="absolute right-0 mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200/90 py-2 z-50 text-slate-800 animate-in fade-in slide-in-from-top-2 duration-150"
+                >
+                  <div className="px-4 py-2.5 border-b border-slate-100">
+                    <p className="text-xs font-bold text-slate-900 truncate">
+                      {resolvedAdminName}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {resolvedAdminRole}
+                    </p>
+                  </div>
+
+                  <div className="py-1">
+                    <Link
+                      href="/admin/account"
+                      role="menuitem"
+                      onClick={() => setProfileDropdownOpen(false)}
+                      className={`flex items-center gap-2.5 px-4 py-2 text-xs font-medium transition-colors ${
+                        isAccountActive
+                          ? "bg-[#7A0C0C]/5 text-[#7A0C0C] font-semibold"
+                          : "text-slate-700 hover:bg-slate-50 hover:text-[#7A0C0C]"
+                      }`}
+                    >
+                      <User
+                        className={`w-4 h-4 ${
+                          isAccountActive ? "text-[#7A0C0C]" : "text-slate-400"
+                        }`}
+                      />
+                      <span>Profil</span>
+                    </Link>
+                  </div>
+
+                  <div className="pt-1 border-t border-slate-100">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setProfileDropdownOpen(false);
+                        void handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Keluar Akun</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Hamburger Button for Mobile / Tablet */}
             <button

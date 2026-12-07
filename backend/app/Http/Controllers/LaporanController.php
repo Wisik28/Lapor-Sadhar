@@ -349,8 +349,8 @@ class LaporanController extends Controller
                         ? ($laporan->foto !== null && $laporan->foto !== '')
                         : (bool) ($laporan->has_foto ?? false),
 
-                    // Status terbaru laporan
-                    'status_terkini' => $latestStatus?->status_laporan ?? 'Terkirim',
+                    // Status terbaru laporan (dinormalisasi ke 4 status kanonik)
+                    'status_terkini' => LaporanService::normalizeStatus($latestStatus?->status_laporan),
 
                     // Seluruh riwayat perubahan status
                     'riwayat_status' => $laporan->statuses,
@@ -571,7 +571,7 @@ class LaporanController extends Controller
                         ? ($laporan->foto !== null && $laporan->foto !== '')
                         : (bool) ($laporan->has_foto ?? false),
                     'pesan_tanggapan'  => $laporan->pesan_tanggapan ?? '',
-                    'status_terkini'   => $statusTerbaru?->status_laporan ?? 'Terkirim',
+                    'status_terkini'   => LaporanService::normalizeStatus($statusTerbaru?->status_laporan),
                     'riwayat_status'   => $laporan->statuses,
                 ];
 
@@ -711,7 +711,7 @@ class LaporanController extends Controller
                 'foto'             => $laporan->foto,
                 'has_foto'         => $laporan->foto !== null && $laporan->foto !== '',
                 'pesan_tanggapan'  => $laporan->pesan_tanggapan ?? '',
-                'status_terkini'   => $statusTerbaru?->status_laporan ?? 'Terkirim',
+                'status_terkini'   => LaporanService::normalizeStatus($statusTerbaru?->status_laporan),
                 'riwayat_status'   => $laporan->statuses,
             ];
 
@@ -782,7 +782,7 @@ class LaporanController extends Controller
                                 'tanggal_buat'          => $member->tanggal_buat,
                                 'tanggal_kejadian'      => $member->tanggal_kejadian,
                                 'foto'                  => $member->foto,
-                                'status_terkini'        => $member->statuses->first()?->status_laporan ?? 'Terkirim',
+                                'status_terkini'        => LaporanService::normalizeStatus($member->statuses->first()?->status_laporan),
                                 'pesan_tanggapan'       => $member->pesan_tanggapan ?? '',
                                 'similarity_confidence' => $member->similarity_confidence !== null ? (float) $member->similarity_confidence : null,
                                 'similarity_reason'     => $member->similarity_reason,
@@ -963,11 +963,10 @@ class LaporanController extends Controller
             $laporans = $query->orderBy('tanggal_buat', 'desc')->get();
 
             $statusCounts = [
-                'Terkirim'     => 0,
-                'Diverifikasi' => 0,
-                'Diproses'     => 0,
-                'Selesai'      => 0,
-                'Ditolak'      => 0,
+                'Terkirim' => 0,
+                'Diproses' => 0,
+                'Selesai'  => 0,
+                'Ditolak'  => 0,
             ];
 
             $kategoriCounts = [
@@ -1061,7 +1060,7 @@ class LaporanController extends Controller
 
             $totalLaporan      = $laporans->count();
             $totalSelesai      = $statusCounts['Selesai'];
-            $totalAktif        = $statusCounts['Terkirim'] + $statusCounts['Diverifikasi'] + $statusCounts['Diproses'];
+            $totalAktif        = $statusCounts['Terkirim'] + $statusCounts['Diproses'];
             $persentaseSelesai = $totalLaporan > 0 ? round(($totalSelesai / $totalLaporan) * 100, 1) : 0;
 
             // ── KPI Metrik ────────────────────────────────────────────────────
@@ -1129,7 +1128,7 @@ class LaporanController extends Controller
                     'tanggal_buat'     => $item->tanggal_buat,
                     'lokasi_kampus'    => $item->lokasi_kampus,
                     'lokasi'           => $item->lokasi,
-                    'status_terkini'   => $item->latest_status ?? 'Terkirim',
+                    'status_terkini'   => LaporanService::normalizeStatus($item->latest_status),
                 ])
                 ->values();
 
@@ -1179,7 +1178,7 @@ class LaporanController extends Controller
             'status_laporan' => [
                 'required',
                 'string',
-                'in:Terkirim,Sedang Diverifikasi,Terverifikasi,Proses,Selesai,Ditolak'
+                'in:Terkirim,Proses,Diproses,Selesai,Ditolak'
             ],
             'pesan_tanggapan' => 'nullable|string|max:2000',
         ]);
@@ -1196,7 +1195,7 @@ class LaporanController extends Controller
             $admin = $request->attributes->get('admin_session')?->admin;
             $laporan = Laporan::findOrFail($id);
 
-            if ($admin && ! $admin->canEditLaporan($laporan)) {
+            if (! $admin || ! $admin->canEditLaporan($laporan)) {
                 return response()->json([
                     'status'  => 'error',
                     'message' => 'Anda tidak memiliki wewenang untuk mengubah status laporan ini.',
@@ -1339,24 +1338,12 @@ class LaporanController extends Controller
     }
 
     /**
-     * Normalisasi semua varian nama status ke bucket rekap:
-     * - Terkirim
-     * - Diverifikasi  (mencakup: Sedang Diverifikasi, Terverifikasi, Diverifikasi)
-     * - Diproses      (mencakup: Proses, Diproses)
-     * - Selesai
-     * - Ditolak
+     * Normalisasi semua varian nama status (termasuk data legacy Diverifikasi/Terverifikasi/Proses)
+     * ke 4 bucket rekap kanonik: Terkirim, Diproses, Selesai, Ditolak.
      */
     private function normalizeBucketStatus(string $status): string
     {
-        $s = strtolower(trim($status));
-
-        if ($s === 'terkirim') return 'Terkirim';
-        if (in_array($s, ['sedang diverifikasi', 'diverifikasi', 'terverifikasi'])) return 'Diverifikasi';
-        if (in_array($s, ['proses', 'diproses'])) return 'Diproses';
-        if ($s === 'selesai') return 'Selesai';
-        if ($s === 'ditolak') return 'Ditolak';
-
-        return 'Terkirim'; // fallback
+        return LaporanService::normalizeStatus($status);
     }
 
     /**

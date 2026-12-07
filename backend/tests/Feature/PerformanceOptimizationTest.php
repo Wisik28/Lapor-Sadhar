@@ -451,7 +451,7 @@ class PerformanceOptimizationTest extends TestCase
         // Perubahan status oleh admin harus mengubah ETag dan mengembalikan 200 dengan status baru.
         $this->withToken($bpsToken)
             ->patchJson('/api/admin/laporan/' . $reportId . '/status', [
-                'status_laporan' => 'Sedang Diverifikasi',
+                'status_laporan' => 'Diproses',
                 'pesan_tanggapan' => 'Akan segera diperiksa teknisi.',
             ])
             ->assertOk();
@@ -460,7 +460,7 @@ class PerformanceOptimizationTest extends TestCase
             ->withHeaders(['If-None-Match' => $etag])
             ->getJson('/api/laporan?nim=' . $nim . '&include_foto=0')
             ->assertOk()
-            ->assertJsonPath('data.0.status_terkini', 'Sedang Diverifikasi');
+            ->assertJsonPath('data.0.status_terkini', 'Diproses');
 
         $this->assertNotSame($etag, $updatedResponse->headers->get('ETag'));
     }
