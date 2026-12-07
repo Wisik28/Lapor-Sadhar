@@ -104,7 +104,7 @@ export default function AdminSeverityKeywordsPage() {
 
   useEffect(() => {
     if (readOnly) {
-      router.replace("/admin/prioritas");
+      router.replace("/admin/dashboard");
     }
   }, [readOnly, router]);
 

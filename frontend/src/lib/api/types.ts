@@ -5,7 +5,7 @@
 export interface StatusLaporan {
   id_status: number;
   id_laporan: number;
-  status_laporan: 'Terkirim' | 'Diverifikasi' | 'Sedang Diverifikasi' | 'Terverifikasi' | 'Proses' | 'Diproses' | 'Selesai' | 'Ditolak';
+  status_laporan: string;
   tanggal_merubah: string;
 }
 
@@ -21,7 +21,7 @@ export interface LaporanItem {
   lokasi_kampus?: string | null;
   lokasi: string;
   foto?: string | null;
-  status_terkini: 'Terkirim' | 'Diverifikasi' | 'Sedang Diverifikasi' | 'Terverifikasi' | 'Proses' | 'Diproses' | 'Selesai' | 'Ditolak';
+  status_terkini: string;
   riwayat_status: StatusLaporan[];
   pesan_tanggapan?: string | null;
 }
@@ -34,7 +34,7 @@ export interface LaporanResponse {
   errors?: Record<string, string[]>;
 }
 
-export type LaporanStatus = 'Terkirim' | 'Diverifikasi' | 'Diproses' | 'Selesai' | 'Ditolak';
+export type LaporanStatus = 'Terkirim' | 'Diproses' | 'Selesai' | 'Ditolak';
 export type LaporanKategori = 'Fasilitas' | 'Kebersihan';
 
 /**

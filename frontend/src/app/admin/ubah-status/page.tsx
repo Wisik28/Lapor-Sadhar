@@ -54,6 +54,7 @@ import {
   resolveAdminUnit,
 } from "@/lib/admin-positions";
 import { isActiveLaporanStatus } from "@/lib/laporanStatus";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   getFotoList,
   getFotoUrl,
@@ -61,13 +62,7 @@ import {
 } from "@/lib/laporanPhoto";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 
-type StatusValue =
-  | "Terkirim"
-  | "Sedang Diverifikasi"
-  | "Terverifikasi"
-  | "Proses"
-  | "Selesai"
-  | "Ditolak";
+type StatusValue = "Terkirim" | "Diproses" | "Selesai" | "Ditolak";
 
 type RiwayatStatus = {
   id_status?: number;
@@ -109,18 +104,14 @@ type SuccessModalState = {
 
 const STATUS_LIST: StatusValue[] = [
   "Terkirim",
-  "Sedang Diverifikasi",
-  "Terverifikasi",
-  "Proses",
+  "Diproses",
   "Selesai",
   "Ditolak",
 ];
 
 const STATUS_LABEL: Record<StatusValue, string> = {
   Terkirim: "Terkirim",
-  "Sedang Diverifikasi": "Diverifikasi",
-  Terverifikasi: "Terverifikasi",
-  Proses: "Diproses",
+  Diproses: "Diproses",
   Selesai: "Selesai",
   Ditolak: "Ditolak",
 };
@@ -175,12 +166,15 @@ function getTanggalLaporan(value?: string): Date | null {
 function normalizeStatus(value?: string): StatusValue {
   const status = (value ?? "Terkirim").trim().toLowerCase();
 
-  if (status === "sedang diverifikasi" || status === "diverifikasi")
-    return "Sedang Diverifikasi";
-  if (status === "terverifikasi") return "Terverifikasi";
-  if (status === "proses" || status === "diproses") return "Proses";
-  if (status === "selesai") return "Selesai";
-  if (status === "ditolak") return "Ditolak";
+  if (status.includes("tolak")) return "Ditolak";
+  if (status.includes("selesai")) return "Selesai";
+  if (
+    status.includes("proses") ||
+    status.includes("kerja") ||
+    status.includes("verifikasi")
+  ) {
+    return "Diproses";
+  }
 
   return "Terkirim";
 }
@@ -218,17 +212,7 @@ function getStatusBadgeStyle(status: StatusValue): {
         badge: "bg-blue-50 text-blue-700 border-blue-200/80",
         dot: "bg-blue-600",
       };
-    case "Sedang Diverifikasi":
-      return {
-        badge: "bg-amber-50 text-amber-700 border-amber-200/80",
-        dot: "bg-amber-500",
-      };
-    case "Terverifikasi":
-      return {
-        badge: "bg-indigo-50 text-indigo-700 border-indigo-200/80",
-        dot: "bg-indigo-600",
-      };
-    case "Proses":
+    case "Diproses":
       return {
         badge: "bg-amber-50 text-[#7A0C0C] border-[#7A0C0C]/20",
         dot: "bg-[#7A0C0C]",
@@ -252,10 +236,8 @@ function getAllowedStatuses(current: StatusValue): StatusValue[] {
   }
 
   const nextStatus: Partial<Record<StatusValue, StatusValue>> = {
-    Terkirim: "Sedang Diverifikasi",
-    "Sedang Diverifikasi": "Terverifikasi",
-    Terverifikasi: "Proses",
-    Proses: "Selesai",
+    Terkirim: "Diproses",
+    Diproses: "Selesai",
   };
 
   const allowed: StatusValue[] = [current];
@@ -313,7 +295,7 @@ function UbahStatusLaporanContent() {
 
   useEffect(() => {
     if (isRestrictedRole) {
-      router.replace("/admin/prioritas");
+      router.replace("/admin/dashboard");
     }
   }, [isRestrictedRole, router]);
 
@@ -369,6 +351,8 @@ function UbahStatusLaporanContent() {
       }
     };
   }, []);
+
+  useBodyScrollLock(isConfirmModalOpen || Boolean(successModal));
 
   useEffect(() => {
     if (!isConfirmModalOpen) return;
@@ -776,17 +760,11 @@ function UbahStatusLaporanContent() {
         (item) =>
           normalizeStatus(item.status_terkini ?? item.status_laporan) === status
       ).length;
-    const jumlahSudahTerverifikasi = laporan.filter((item) =>
-      ["Terverifikasi", "Proses", "Selesai"].includes(
-        normalizeStatus(item.status_terkini ?? item.status_laporan)
-      )
-    ).length;
 
     return {
       total: laporan.length,
       terkirim: jumlahStatus("Terkirim"),
-      terverifikasi: jumlahSudahTerverifikasi,
-      proses: jumlahStatus("Proses"),
+      diproses: jumlahStatus("Diproses"),
       selesai: jumlahStatus("Selesai"),
       ditolak: jumlahStatus("Ditolak"),
     };
@@ -1072,7 +1050,7 @@ function UbahStatusLaporanContent() {
         ════════════════════════════════════════════════════════════════ */}
         {!isDirectReportMode && (
           <>
-            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {[
                 {
                   label: "Total",
@@ -1085,13 +1063,8 @@ function UbahStatusLaporanContent() {
                   color: "text-blue-700",
                 },
                 {
-                  label: "Terverifikasi",
-                  value: statistik.terverifikasi,
-                  color: "text-amber-700",
-                },
-                {
                   label: "Diproses",
-                  value: statistik.proses,
+                  value: statistik.diproses,
                   color: "text-[#7A0C0C]",
                 },
                 {
@@ -1724,7 +1697,7 @@ function UbahStatusLaporanContent() {
                       ) : canEditTerpilih ? (
                         <>
                           <div className="space-y-6 p-6">
-                            {/* Pilih Status Penanganan (3 kolom x 2 baris) */}
+                            {/* Pilih Status Penanganan (2 kolom x 2 baris untuk 4 status) */}
                             <div>
                               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                                 <span className="text-sm font-bold text-[#1A1415]">
@@ -1738,7 +1711,7 @@ function UbahStatusLaporanContent() {
                               <div
                                 role="radiogroup"
                                 aria-label="Pilih status laporan"
-                                className="grid grid-cols-2 gap-3 sm:grid-cols-3"
+                                className="grid grid-cols-1 gap-3 sm:grid-cols-2"
                               >
                                 {STATUS_LIST.map((status) => {
                                   const diizinkan =
@@ -1852,7 +1825,7 @@ function UbahStatusLaporanContent() {
                                 placeholder={
                                   statusBaru === "Ditolak"
                                     ? "Tuliskan alasan penolakan laporan secara jelas..."
-                                    : "Tuliskan hasil verifikasi, progres penanganan, atau keterangan tambahan untuk pelapor..."
+                                    : "Tuliskan progres penanganan, tindak lanjut, atau keterangan tambahan untuk pelapor..."
                                 }
                                 className="w-full resize-y rounded-xl border border-[#D8D0D0] bg-white px-4 py-3 text-sm leading-relaxed text-[#1A1415] placeholder:text-[#6E6566] outline-none transition-colors focus:border-[#6E0D14] focus:ring-2 focus:ring-[#6E0D14]/15 disabled:bg-[#FAFAFA]"
                               />

@@ -35,9 +35,9 @@ import {
   resolveAdminUnit,
 } from "@/lib/admin-positions";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   Inbox,
-  Clock,
   Wrench,
   CheckCircle2,
   AlertCircle,
@@ -51,12 +51,12 @@ import {
   X,
   RefreshCw,
   Loader2,
+  Eye,
 } from "lucide-react";
 
-// Tipe Data Status Laporan di Dashboard
+// Tipe Data Status Laporan di Dashboard (4 status kanonik)
 export type StatusLaporan =
   | "Terkirim"
-  | "Diverifikasi"
   | "Diproses"
   | "Ditolak"
   | "Selesai";
@@ -217,8 +217,9 @@ function normalizeToDashboardStatus(val?: string | null): StatusLaporan {
   const s = (val || "Terkirim").trim().toLowerCase();
   if (s.includes("tolak")) return "Ditolak";
   if (s.includes("selesai")) return "Selesai";
-  if (s.includes("proses") || s.includes("kerja")) return "Diproses";
-  if (s.includes("verifikasi")) return "Diverifikasi";
+  if (s.includes("proses") || s.includes("kerja") || s.includes("verifikasi")) {
+    return "Diproses";
+  }
   return "Terkirim";
 }
 
@@ -275,12 +276,6 @@ export default function AdminDashboardPage() {
 
   const isWR2 = useMemo(() => isWakilRektorII(authUser), [authUser]);
   const isReadOnly = useMemo(() => isReadOnlyAdmin(authUser), [authUser]);
-
-  useEffect(() => {
-    if (!authLoading && isReadOnly) {
-      router.replace("/admin/prioritas");
-    }
-  }, [authLoading, isReadOnly, router]);
   const adminUnit = useMemo(() => resolveAdminUnit(authUser), [authUser]);
   const transferTarget = useMemo(
     () => (adminUnit ? getTransferTarget(adminUnit) : null),
@@ -464,6 +459,19 @@ export default function AdminDashboardPage() {
     setPreviewGallery(null);
   }, [transferLoading]);
 
+  useBodyScrollLock(Boolean(selectedReport));
+
+  useEffect(() => {
+    if (!selectedReport || previewGallery !== null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        handleCloseDetailModal();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedReport, previewGallery, handleCloseDetailModal]);
+
   const canTransferSelected = Boolean(
     !isReadOnly &&
       transferTarget &&
@@ -577,7 +585,7 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (authLoading || !authUser || isReadOnly) {
+    if (authLoading || !authUser) {
       return;
     }
 
@@ -608,7 +616,7 @@ export default function AdminDashboardPage() {
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
       window.removeEventListener("focus", handleVisibilityOrFocus);
     };
-  }, [authLoading, authUser, isReadOnly, fetchReports]);
+  }, [authLoading, authUser, fetchReports]);
 
   const handleReportTransferred = useCallback(
     ({ id, message }: { id: number; code: string; message: string }) => {
@@ -621,7 +629,7 @@ export default function AdminDashboardPage() {
     [fetchReports]
   );
 
-  // Dashboard utama menampilkan setiap laporan aktif (Terkirim, Diverifikasi, Diproses) secara individual tanpa grouping
+  // Dashboard utama menampilkan setiap laporan aktif (Terkirim, Diproses) secara individual tanpa grouping
   const activeReports = useMemo(() => {
     return reports
       .filter((item) => isActiveLaporanStatus(item.status))
@@ -754,9 +762,6 @@ export default function AdminDashboardPage() {
       ).length,
     [filteredReports, seenReportIds]
   );
-  const diverifikasiCount = periodReports.filter(
-    (r) => r.status === "Diverifikasi"
-  ).length;
   const diprosesCount = periodReports.filter((r) => r.status === "Diproses").length;
 
   const periodLabel = useMemo(() => {
@@ -783,10 +788,6 @@ export default function AdminDashboardPage() {
   const getStatusBadge = (status: StatusLaporan) => (
     <AdminStatusBadge status={status} />
   );
-
-  if (!authLoading && isReadOnly) {
-    return null;
-  }
 
   return (
     <>
@@ -837,11 +838,11 @@ export default function AdminDashboardPage() {
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* 3. KARTU RINGKASAN STATUS LAPORAN AKTIF (TOTAL AKTIF + 3 STATUS) */}
+            {/* 3. KARTU RINGKASAN STATUS LAPORAN AKTIF (TOTAL AKTIF + 2 STATUS) */}
             {/* ------------------------------------------------------------- */}
             <section
               aria-label="Kartu Ringkasan Laporan Aktif"
-              className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+              className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4"
             >
               {/* Card 1: TOTAL LAPORAN AKTIF PERIODE */}
               <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
@@ -892,33 +893,7 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* Card 3: Diverifikasi */}
-              <div className="bg-white rounded-2xl p-4 border border-indigo-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">
-                      Diverifikasi
-                    </p>
-                    <h3 className="text-2xl sm:text-3xl font-extrabold text-indigo-600 mt-1.5 tracking-tight">
-                      {diverifikasiCount}
-                    </h3>
-                  </div>
-                  <div className="w-9 h-9 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:scale-105 transition-transform shrink-0">
-                    <Clock className="w-4 h-4" />
-                  </div>
-                </div>
-                <div className="mt-3 pt-2.5 border-t border-indigo-50 flex items-center justify-between text-[11px]">
-                  <span className="text-gray-400 truncate">Review</span>
-                  <span className="inline-flex items-center text-indigo-600 font-bold shrink-0">
-                    {totalPeriodCount > 0
-                      ? Math.round((diverifikasiCount / totalPeriodCount) * 100)
-                      : 0}
-                    %
-                  </span>
-                </div>
-              </div>
-
-              {/* Card 4: Diproses */}
+              {/* Card 3: Diproses */}
               <div className="bg-white rounded-2xl p-4 border border-amber-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
                 <div className="flex items-start justify-between">
                   <div>
@@ -1119,7 +1094,6 @@ export default function AdminDashboardPage() {
                       >
                         <option value="Semua">Semua Status Aktif</option>
                         <option value="Terkirim">Terkirim</option>
-                        <option value="Diverifikasi">Diverifikasi</option>
                         <option value="Diproses">Diproses</option>
                       </select>
                     </div>
@@ -1720,8 +1694,17 @@ export default function AdminDashboardPage() {
           {/* 7. MODAL DETAIL LAPORAN */}
           {/* ------------------------------------------------------------- */}
           {selectedReport && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-              <div className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden max-h-[90vh] flex flex-col">
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Rincian Tiket Laporan #${selectedReport.id}`}
+              onClick={handleCloseDetailModal}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+            >
+              <div
+                onClick={(event) => event.stopPropagation()}
+                className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-gray-100 overflow-hidden max-h-[90vh] flex flex-col"
+              >
                 {/* Header Modal */}
                 <div className="p-5 border-b border-gray-100 bg-gray-50/50 flex items-center justify-between shrink-0 gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -1756,7 +1739,7 @@ export default function AdminDashboardPage() {
                 </div>
 
                 {/* Konten Modal Scrollable */}
-                <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-sm">
+                <div className="p-5 sm:p-6 space-y-5 overflow-y-auto overscroll-contain flex-1 text-sm">
                   {/* Status Banner */}
                   <div className="p-3.5 rounded-2xl bg-gray-50 border border-gray-200/60 flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -1765,6 +1748,12 @@ export default function AdminDashboardPage() {
                       </span>
                       {getStatusBadge(selectedReport.status)}
                     </div>
+                    {isReadOnly && (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        Mode Pemantauan
+                      </span>
+                    )}
                   </div>
 
                   {/* Rincian Pelapor */}

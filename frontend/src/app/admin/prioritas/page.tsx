@@ -139,7 +139,6 @@ function AdminPriorityDashboardContent() {
   const [selectedYear, setSelectedYear] = useState("Semua");
   const [lokasiFilter, setLokasiFilter] = useState("Semua");
   const [kategoriFilter, setKategoriFilter] = useState("Semua");
-  const [severityFilter, setSeverityFilter] = useState("Semua");
   const [statusFilter, setStatusFilter] = useState("Semua");
   const [bacaFilter, setBacaFilter] = useState<
     "Semua" | "Sudah Dibaca" | "Belum Dibaca"
@@ -182,7 +181,6 @@ function AdminPriorityDashboardContent() {
     setSelectedYear("Semua");
     setLokasiFilter("Semua");
     setKategoriFilter("Semua");
-    setSeverityFilter("Semua");
     setStatusFilter("Semua");
     setBacaFilter("Semua");
     setCurrentPage(1);
@@ -234,14 +232,12 @@ function AdminPriorityDashboardContent() {
     selectedYear,
     lokasiFilter,
     kategoriFilter,
-    severityFilter,
     statusFilter,
     bacaFilter,
   ]);
 
   const apiSearchQuery = isReadOnly ? "" : debouncedSearch;
   const apiKategoriFilter = isReadOnly ? "Semua" : kategoriFilter;
-  const apiSeverityFilter = isReadOnly ? "Semua" : severityFilter;
   const apiStatusFilter = isReadOnly ? "Semua" : statusFilter;
 
   const loadPriorityData = useCallback(
@@ -258,7 +254,6 @@ function AdminPriorityDashboardContent() {
               ? undefined
               : {
                   kategori: apiKategoriFilter,
-                  severity: apiSeverityFilter,
                   status: apiStatusFilter,
                   needs_review: onlyNeedsReview,
                   search: searchQuery.trim() || undefined,
@@ -317,7 +312,6 @@ function AdminPriorityDashboardContent() {
     [
       isReadOnly,
       apiKategoriFilter,
-      apiSeverityFilter,
       apiStatusFilter,
       onlyNeedsReview,
     ]
@@ -371,7 +365,7 @@ function AdminPriorityDashboardContent() {
   }, [authLoading, authUser, apiSearchQuery, loadPriorityData, fetchData]);
 
   // Pemisahan dinamis: Dashboard Prioritas hanya menampilkan laporan aktif
-  // (Terkirim, Diverifikasi, Diproses); laporan Selesai dan Ditolak sudah masuk halaman Riwayat.
+  // (Terkirim, Diproses); laporan Selesai dan Ditolak sudah masuk halaman Riwayat.
   const activePriorityReports = useMemo(
     () => reports.filter((item) => isActiveLaporanStatus(item.status_terkini)),
     [reports]
@@ -444,9 +438,6 @@ function AdminPriorityDashboardContent() {
         kategoriFilter === "Semua" ||
         normalizeKategoriLaporan(item.kategori_laporan) === kategoriFilter;
 
-      const matchesSeverity =
-        severityFilter === "Semua" || item.severity_level === severityFilter;
-
       const matchesStatus =
         statusFilter === "Semua" || normalizedStatus === statusFilter;
 
@@ -460,7 +451,6 @@ function AdminPriorityDashboardContent() {
         matchesSearch &&
         matchesLokasi &&
         matchesKategori &&
-        matchesSeverity &&
         matchesStatus &&
         matchesBaca
       );
@@ -473,7 +463,6 @@ function AdminPriorityDashboardContent() {
     lokasiFilter,
     isWR2,
     kategoriFilter,
-    severityFilter,
     statusFilter,
     bacaFilter,
     seenReportIds,
@@ -821,7 +810,7 @@ function AdminPriorityDashboardContent() {
                 </div>
               </div>
 
-              {/* Baris 2: Filter Dropdowns (Lokasi, Kategori WR2, Tingkat, Status, Status Baca) & Reset */}
+              {/* Baris 2: Filter Dropdowns (Lokasi, Kategori WR2, Status, Status Baca) & Reset */}
               <div className="flex flex-wrap items-center gap-2.5">
                 {/* Filter Lokasi Kampus */}
                 <div className="w-full sm:w-auto">
@@ -865,24 +854,6 @@ function AdminPriorityDashboardContent() {
                   </div>
                 )}
 
-                {/* Filter Tingkat Kerusakan */}
-                <div className="w-full sm:w-auto">
-                  <select
-                    value={severityFilter}
-                    onChange={(e) => {
-                      setSeverityFilter(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    aria-label="Filter berdasarkan tingkat kerusakan"
-                    className="w-full sm:w-auto min-h-[42px] px-3.5 py-2 rounded-xl border border-gray-200 bg-white text-xs sm:text-sm font-medium text-gray-700 hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#7A0C0C] transition-colors cursor-pointer"
-                  >
-                    <option value="Semua">Semua Tingkat</option>
-                    <option value="berat">Berat (Bobot 100)</option>
-                    <option value="sedang">Sedang (Bobot 50)</option>
-                    <option value="ringan">Ringan (Bobot 20)</option>
-                  </select>
-                </div>
-
                 {/* Filter Status Laporan */}
                 <div className="w-full sm:w-auto">
                   <select
@@ -896,7 +867,6 @@ function AdminPriorityDashboardContent() {
                   >
                     <option value="Semua">Semua Status</option>
                     <option value="Terkirim">Terkirim</option>
-                    <option value="Diverifikasi">Diverifikasi</option>
                     <option value="Diproses">Diproses</option>
                   </select>
                 </div>
@@ -953,7 +923,7 @@ function AdminPriorityDashboardContent() {
             </div>
           ) : (
             <div className="p-4 sm:p-5 bg-white rounded-2xl border border-slate-200/80 shadow-2xs space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {/* Pencarian */}
                 <div className="relative sm:col-span-2">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -985,23 +955,6 @@ function AdminPriorityDashboardContent() {
                   </select>
                 </div>
 
-                {/* Filter Tingkat Kerusakan */}
-                <div>
-                  <select
-                    value={severityFilter}
-                    onChange={(e) => {
-                      setSeverityFilter(e.target.value);
-                      setCurrentPage(1);
-                    }}
-                    className="w-full text-xs px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-semibold text-slate-800 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7A0C0C]"
-                  >
-                    <option value="Semua">Semua Tingkat</option>
-                    <option value="berat">Berat (Bobot 100)</option>
-                    <option value="sedang">Sedang (Bobot 50)</option>
-                    <option value="ringan">Ringan (Bobot 20)</option>
-                  </select>
-                </div>
-
                 {/* Filter Status */}
                 <div>
                   <select
@@ -1014,7 +967,6 @@ function AdminPriorityDashboardContent() {
                   >
                     <option value="Semua">Semua Status</option>
                     <option value="Terkirim">Terkirim</option>
-                    <option value="Diverifikasi">Diverifikasi</option>
                     <option value="Diproses">Diproses</option>
                   </select>
                 </div>

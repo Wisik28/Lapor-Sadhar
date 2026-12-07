@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin;
 use App\Models\Laporan;
 use App\Models\LaporanGroup;
+use App\Services\LaporanService;
 use App\Services\Priority\PriorityScoringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -330,10 +331,14 @@ class PriorityDashboardController extends Controller
                     $baseQuery->whereRaw('LOWER(pa.priority_level) = ?', [$plFilter]);
                 }
                 if ($stFilter !== null) {
-                    $baseQuery->whereRaw(
-                        "LOWER(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim')) = ?",
-                        [$stFilter]
-                    );
+                    $statusSubquery = "LOWER(TRIM(COALESCE((SELECT s.status_laporan FROM status s WHERE s.id_laporan = laporan.id_laporan ORDER BY s.tanggal_merubah DESC, s.id_status DESC LIMIT 1), 'Terkirim')))";
+                    if (in_array($stFilter, ['diproses', 'proses', 'diverifikasi', 'sedang diverifikasi', 'terverifikasi'], true)) {
+                        $baseQuery->whereRaw(
+                            "{$statusSubquery} IN ('proses', 'diproses', 'sedang diverifikasi', 'diverifikasi', 'terverifikasi')"
+                        );
+                    } else {
+                        $baseQuery->whereRaw("{$statusSubquery} = ?", [$stFilter]);
+                    }
                 }
                 if ($needsReviewFilter) {
                     $baseQuery->where('pa.needs_review', true);
@@ -424,7 +429,7 @@ class PriorityDashboardController extends Controller
                     : [];
 
                 $pagedItems = $rows->map(function ($row) use ($now, $hasGroupingSchema, $groupMemberIdsMap) {
-                    $statusName = $row->latest_status ?? 'Terkirim';
+                    $statusName = LaporanService::normalizeStatus($row->latest_status);
                     $createdAt = $row->tanggal_buat ? Carbon::parse($row->tanggal_buat) : $now;
                     $diffDays = (int) $createdAt->diffInDays($now);
                     $diffHours = (int) $createdAt->diffInHours($now);
@@ -549,7 +554,7 @@ class PriorityDashboardController extends Controller
 
             $items = $laporans->map(function ($laporan) use ($assessments, $now, $hasGroupingSchema, $groupMemberIdsMap) {
                 $assessment = $assessments->get($laporan->id_laporan);
-                $statusName = $laporan->latest_status ?? 'Terkirim';
+                $statusName = LaporanService::normalizeStatus($laporan->latest_status);
 
                 $createdAt = $laporan->tanggal_buat ? Carbon::parse($laporan->tanggal_buat) : $now;
                 $diffDays = (int) $createdAt->diffInDays($now);
@@ -629,7 +634,7 @@ class PriorityDashboardController extends Controller
                     if ($plFilter !== null && strtolower($it['priority_level']) !== $plFilter) {
                         return false;
                     }
-                    if ($stFilter !== null && strtolower($it['status_terkini']) !== $stFilter) {
+                    if ($stFilter !== null && strtolower($it['status_terkini']) !== strtolower(LaporanService::normalizeStatus($stFilter))) {
                         return false;
                     }
                     if ($needsReviewFilter && $it['needs_review'] !== true) {
@@ -757,7 +762,7 @@ class PriorityDashboardController extends Controller
                                 'tanggal_buat'          => $member->tanggal_buat,
                                 'tanggal_kejadian'      => $member->tanggal_kejadian,
                                 'foto'                  => $member->foto,
-                                'status_terkini'        => $member->statuses->first()?->status_laporan ?? 'Terkirim',
+                                'status_terkini'        => LaporanService::normalizeStatus($member->statuses->first()?->status_laporan),
                                 'pesan_tanggapan'       => $member->pesan_tanggapan ?? '',
                                 'similarity_confidence' => $member->similarity_confidence !== null ? (float) $member->similarity_confidence : null,
                                 'similarity_reason'     => $member->similarity_reason,
@@ -937,6 +942,12 @@ class PriorityDashboardController extends Controller
     {
         try {
             $admin = $request->attributes->get('admin_session')?->admin;
+            if (! $admin || $admin->isReadOnlyAdmin()) {
+                return response()->json([
+                    'status'  => 'error',
+                    'message' => 'Anda tidak memiliki wewenang untuk menghitung ulang prioritas laporan.',
+                ], 403);
+            }
             $this->scoringService->ensureTablesExist();
             $hasGroupingSchema = $this->hasGroupingSchema();
             $laporansQuery = Laporan::query()

@@ -40,6 +40,7 @@ import { getAuthToken, getCurrentAuthUser, resolveAuthScope } from "@/lib/auth";
 import { canAdminManageLaporan, isReadOnlyAdmin } from "@/lib/admin-positions";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import { formatUserFriendlyError } from "@/lib/networkError";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 interface PriorityDetailModalProps {
   report: PriorityReportItem | null;
@@ -205,6 +206,22 @@ export function PriorityDetailModal({
   );
 
   const reportId = report?.id_laporan ?? null;
+  const isModalVisible = isOpen && Boolean(report);
+
+  useBodyScrollLock(isModalVisible);
+
+  useEffect(() => {
+    if (!isModalVisible || previewGallery !== null || isDeleteModalOpen) {
+      return;
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isModalVisible, previewGallery, isDeleteModalOpen, onClose]);
 
   useEffect(() => {
     if (!isOpen || reportId === null) {
@@ -331,8 +348,17 @@ export function PriorityDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl max-h-[92vh] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-gray-100">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detail Laporan #${String(displayedReportId).padStart(3, "0")}`}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(event) => event.stopPropagation()}
+        className="relative w-full max-w-3xl max-h-[92vh] bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-gray-100"
+      >
         {/* Header Modal */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-linear-to-r from-gray-50 to-white">
           <div className="flex items-center gap-3 min-w-0">
@@ -430,7 +456,7 @@ export function PriorityDetailModal({
         )}
 
         {/* Content Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+        <div className="flex-1 overflow-y-auto overscroll-contain p-6 space-y-5">
           {errorMessage && (
             <NetworkErrorAlert
               message={errorMessage}

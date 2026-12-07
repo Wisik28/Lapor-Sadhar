@@ -10,11 +10,9 @@ import { ChevronDown, ChevronUp, Clock } from 'lucide-react';
 import { LaporanItem } from '@/lib/api';
 import { normalizeLaporanStatus } from '@/lib/laporanStatus';
 
-// Status Config - reusable di semua tempat
+// Status Config - reusable di semua tempat (4 status kanonik)
 export const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; dot: string }> = {
   Terkirim: { label: 'Terkirim', color: 'text-blue-700', bg: 'bg-blue-50 border-blue-200', dot: 'bg-blue-500' },
-  'Sedang Diverifikasi': { label: 'Sedang Diverifikasi', color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200', dot: 'bg-amber-500' },
-  Terverifikasi: { label: 'Terverifikasi', color: 'text-indigo-700', bg: 'bg-indigo-50 border-indigo-200', dot: 'bg-indigo-500' },
   Diproses: { label: 'Diproses', color: 'text-amber-700', bg: 'bg-amber-50 border-amber-200', dot: 'bg-amber-500' },
   Selesai: { label: 'Selesai', color: 'text-emerald-700', bg: 'bg-emerald-50 border-emerald-200', dot: 'bg-emerald-500' },
   Ditolak: { label: 'Ditolak', color: 'text-red-700', bg: 'bg-red-50 border-red-200', dot: 'bg-red-500' },

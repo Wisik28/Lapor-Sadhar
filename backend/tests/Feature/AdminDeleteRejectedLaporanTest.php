@@ -99,7 +99,7 @@ class AdminDeleteRejectedLaporanTest extends TestCase
 
         $bluLaporan = $this->createLaporanWithStatuses(
             $nim,
-            ['Terkirim', 'Sedang Diverifikasi', 'Ditolak'],
+            ['Terkirim', 'Diproses', 'Ditolak'],
             'Kebersihan',
             'Kampus 3',
             'Kampus III, Paingan Lobby'
@@ -133,10 +133,9 @@ class AdminDeleteRejectedLaporanTest extends TestCase
 
         $disallowedStatuses = [
             ['Terkirim'],
-            ['Terkirim', 'Sedang Diverifikasi'],
-            ['Terkirim', 'Sedang Diverifikasi', 'Terverifikasi'],
-            ['Terkirim', 'Sedang Diverifikasi', 'Terverifikasi', 'Proses'],
-            ['Terkirim', 'Sedang Diverifikasi', 'Terverifikasi', 'Proses', 'Selesai'],
+            ['Terkirim', 'Diproses'],
+            ['Terkirim', 'Diproses', 'Selesai'],
+            ['Terkirim', 'Sedang Diverifikasi'], // legacy status tetap tidak boleh dihapus
         ];
 
         foreach ($disallowedStatuses as $sequence) {
@@ -236,7 +235,7 @@ class AdminDeleteRejectedLaporanTest extends TestCase
 
         $bluRejected = $this->createLaporanWithStatuses(
             $nim,
-            ['Terkirim', 'Sedang Diverifikasi', 'Ditolak'],
+            ['Terkirim', 'Diproses', 'Ditolak'],
             'Kebersihan',
             'Kampus 3',
             'Kampus III, Paingan Taman'
@@ -316,7 +315,7 @@ class AdminDeleteRejectedLaporanTest extends TestCase
         // Setelah menjadi Ditolak, tindak lanjut berikutnya harus ditolak 403
         $this->withToken($bpsToken)
             ->patchJson("/api/admin/laporan/{$terkirimLaporan->id_laporan}/status", [
-                'status_laporan'  => 'Sedang Diverifikasi',
+                'status_laporan'  => 'Diproses',
                 'pesan_tanggapan' => 'Coba aktifkan kembali',
             ])
             ->assertForbidden();

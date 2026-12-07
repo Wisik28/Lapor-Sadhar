@@ -213,7 +213,7 @@ class AuditRemediationTest extends TestCase
         // Setelah status berubah oleh admin, ETag berubah dan mengembalikan 200 OK
         $this->withToken($bps1Token)
             ->patchJson("/api/admin/laporan/{$laporanId}/status", [
-                'status_laporan' => 'Sedang Diverifikasi',
+                'status_laporan' => 'Diproses',
             ])
             ->assertOk();
 

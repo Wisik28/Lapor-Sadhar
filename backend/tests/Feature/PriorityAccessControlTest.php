@@ -226,8 +226,15 @@ class PriorityAccessControlTest extends TestCase
         $this->assertNull($listData[0]['foto']);
         $this->assertTrue($listData[0]['has_foto']);
         $this->assertSame('Budi Santoso', $listData[0]['nama_pelapor']);
-        $this->assertSame('Diverifikasi', $listData[0]['status_terkini']);
+        // Legacy 'Diverifikasi' di database dinormalisasi aman menjadi 'Diproses'
+        $this->assertSame('Diproses', $listData[0]['status_terkini']);
         $this->assertSame('kritis', $listData[0]['priority_level']);
+
+        // Filter status=Diproses juga tetap menangkap data legacy 'Diverifikasi'
+        $filteredResponse = $this->withHeader('Authorization', 'Bearer ' . $plainToken)
+            ->getJson('/api/admin/priority/reports?status=Diproses');
+        $filteredResponse->assertOk();
+        $this->assertCount(1, $filteredResponse->json('data'));
 
         $summaryResponse = $this->withHeader('Authorization', 'Bearer ' . $plainToken)
             ->getJson('/api/admin/priority/summary');

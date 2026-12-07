@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import Sidebar from "@/components/Sidebar";
-import Navbar from "@/components/Navbar";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
 import { laporanApi, authApi, type LaporanItem, type StatusLaporan } from "@/lib/api";
@@ -14,6 +14,7 @@ import { getFotoList, getFotoUrl, getThumbnailFotoUrl } from "@/lib/laporanPhoto
 import { isActiveLaporanStatus } from "@/lib/laporanStatus";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import {
   AlertCircle,
   CalendarDays,
@@ -25,8 +26,10 @@ import {
   Filter,
   Loader2,
   MapPin,
+  Menu,
   RefreshCw,
   Search,
+  User,
   X,
   XCircle,
 } from "lucide-react";
@@ -34,13 +37,7 @@ import {
 // Halaman Lihat Status dibuat dalam satu file page.tsx.
 // Data diambil dari API Laravel melalui laporanApi.getAll().
 
-type StatusKey =
-  | "Terkirim"
-  | "Sedang Diverifikasi"
-  | "Terverifikasi"
-  | "Diproses"
-  | "Ditolak"
-  | "Selesai";
+type StatusKey = "Terkirim" | "Diproses" | "Ditolak" | "Selesai";
 type LaporanDenganTanggapan = LaporanItem & {
   nama_pelapor?: string;
   pesan_tanggapan?: string | null;
@@ -57,26 +54,12 @@ const STATUS_CONFIG: Record<
     border: "border-blue-200",
     dot: "bg-blue-500",
   },
-  "Sedang Diverifikasi": {
-    label: "Diverifikasi",
+  Diproses: {
+    label: "Diproses",
     text: "text-amber-700",
     bg: "bg-amber-50",
     border: "border-amber-200",
     dot: "bg-amber-500",
-  },
-  Terverifikasi: {
-    label: "Terverifikasi",
-    text: "text-indigo-700",
-    bg: "bg-indigo-50",
-    border: "border-indigo-200",
-    dot: "bg-indigo-500",
-  },
-  Diproses: {
-    label: "Diproses",
-    text: "text-purple-700",
-    bg: "bg-purple-50",
-    border: "border-purple-200",
-    dot: "bg-purple-500",
   },
   Ditolak: {
     label: "Ditolak",
@@ -94,13 +77,7 @@ const STATUS_CONFIG: Record<
   },
 };
 
-const STATUS_FILTERS = [
-  "Semua",
-  "Terkirim",
-  "Sedang Diverifikasi",
-  "Terverifikasi",
-  "Diproses",
-] as const;
+const STATUS_FILTERS = ["Semua", "Terkirim", "Diproses"] as const;
 
 const KATEGORI_FILTERS = ["Semua", "Fasilitas", "Kebersihan"] as const;
 
@@ -121,24 +98,10 @@ function normalisasiStatus(value?: string | null): StatusKey {
 
   if (
     status.includes("proses") ||
-    status.includes("kerja")
+    status.includes("kerja") ||
+    status.includes("verifikasi")
   ) {
     return "Diproses";
-  }
-
-  if (
-    status.includes("sedang verifikasi") ||
-    status.includes("sedang diverifikasi") ||
-    status.includes("verifikasi") && !status.includes("terverifikasi")
-  ) {
-    return "Sedang Diverifikasi";
-  }
-
-  if (
-    status.includes("terverifikasi") ||
-    status === "diverifikasi"
-  ) {
-    return "Terverifikasi";
   }
 
   return "Terkirim";
@@ -179,13 +142,7 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 function ProgressStatus({ status }: { status: StatusKey }) {
-  const steps: StatusKey[] = [
-    "Terkirim",
-    "Sedang Diverifikasi",
-    "Terverifikasi",
-    "Diproses",
-    "Selesai",
-  ];
+  const steps: StatusKey[] = ["Terkirim", "Diproses", "Selesai"];
 
   // Tampilan khusus jika laporan ditolak
   if (status === "Ditolak") {
@@ -206,7 +163,7 @@ function ProgressStatus({ status }: { status: StatusKey }) {
   const currentIndex = steps.indexOf(status);
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
       {steps.map((step, index) => {
         const completed = index < currentIndex;
         const current = index === currentIndex;
@@ -278,6 +235,8 @@ export default function LihatStatusPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 10;
+
+  useBodyScrollLock(isDetailOpen);
 
   useEffect(() => {
     if (!isDetailOpen || activePhotoIndex !== null) return;
@@ -453,7 +412,7 @@ export default function LihatStatusPage() {
     };
   }, [authLoading, user, identifier, muatLaporan]);
 
-  // Pemisahan dinamis: Lihat Status Laporan hanya menampilkan laporan aktif (Terkirim, Diverifikasi, Diproses)
+  // Pemisahan dinamis: Lihat Status Laporan hanya menampilkan laporan aktif (Terkirim, Diproses)
   const laporanAktifList = useMemo(
     () => laporan.filter((item) => isActiveLaporanStatus(item.status_terkini)),
     [laporan]
@@ -598,14 +557,39 @@ export default function LihatStatusPage() {
       />
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Navbar
-          pageTitle="Lihat Status Laporan"
-          userName={user.nama}
-          userRole={user.role}
-          onToggleSidebar={() => setSidebarOpen(true)}
-        />
+        {/* Sticky Navbar — Solid Deep Maroon (seragam dengan Riwayat Laporan) */}
+        <header className="sticky top-0 z-30 shrink-0 h-16 bg-[#6E0D14] text-white">
+          <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="md:hidden flex items-center justify-center w-10 h-10 -ml-2 rounded-xl text-white hover:bg-white/10 active:bg-white/15 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <Menu className="w-6 h-6 stroke-[2]" />
+              </button>
+              <h1 className="text-[19px] sm:text-xl font-bold tracking-tight text-white truncate">
+                Lihat Status Laporan
+              </h1>
+            </div>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 md:p-8">
+            <Link
+              href="/profile"
+              aria-label="Profil pengguna"
+              title={`${user.nama} (${user.role})`}
+              className="w-10 h-10 rounded-full bg-white text-[#6E0D14] hover:bg-[#F2E6E7] transition-colors flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#6E0D14]"
+            >
+              <User className="w-5 h-5 stroke-[2]" />
+            </Link>
+          </div>
+        </header>
+
+        <main
+          className={`flex-1 overflow-x-hidden px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 md:p-8 ${
+            isDetailOpen ? "overflow-y-hidden" : "overflow-y-auto"
+          }`}
+        >
           <div className="mx-auto max-w-6xl space-y-3 md:space-y-5">
             {/* Desktop only: Section Pantau Status Laporan dipertahankan */}
             {/* <section className="hidden md:block rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
@@ -819,7 +803,7 @@ export default function LihatStatusPage() {
                       >
                         {STATUS_FILTERS.map((status) => (
                           <option key={status} value={status}>
-                            {status === "Semua" ? "Semua Status" : status === "Sedang Diverifikasi" ? "Diverifikasi" : status}
+                            {status === "Semua" ? "Semua Status" : status}
                           </option>
                         ))}
                       </select>
@@ -1037,7 +1021,7 @@ export default function LihatStatusPage() {
               </div>
 
               {/* Body Scrollable */}
-              <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+              <div className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
                 <DetailLaporanContent
                   laporanAktif={laporanAktif}
                   fotoLaporanAktif={fotoLaporanAktif}

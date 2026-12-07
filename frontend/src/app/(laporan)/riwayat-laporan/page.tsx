@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import Link from "next/link";
 import Sidebar from "@/components/Sidebar";
-import Navbar from "@/components/Navbar";
 import ImagePreviewModal from "@/components/ImagePreviewModal";
 import { NetworkErrorAlert } from "@/components/NetworkErrorAlert";
 import { laporanApi, type LaporanItem } from "@/lib/api";
@@ -19,6 +19,7 @@ import {
   type StatusLaporanTerkini,
 } from "@/lib/laporanStatus";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
+import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -26,7 +27,7 @@ import {
   Clock,
   CheckCircle2,
   XCircle,
-  ChevronRight,
+  ChevronDown,
   RefreshCw,
   Loader2,
   Paperclip,
@@ -35,6 +36,8 @@ import {
   Edit3,
   AlertCircle,
   ZoomIn,
+  Menu,
+  User,
 } from "lucide-react";
 
 const STATUS_OPTIONS: StatusLaporanTerkini[] = ["Selesai", "Ditolak"];
@@ -113,30 +116,20 @@ function getStatusBadgeStyle(status: StatusLaporanTerkini): {
         badge: "bg-blue-50 text-blue-700 border-blue-200",
         dot: "bg-blue-500",
       };
-    case "Sedang Diverifikasi":
+    case "Diproses":
       return {
         badge: "bg-amber-50 text-amber-700 border-amber-200",
         dot: "bg-amber-500",
       };
-    case "Terverifikasi":
-      return {
-        badge: "bg-indigo-50 text-indigo-700 border-indigo-200",
-        dot: "bg-indigo-500",
-      };
-    case "Diproses":
-      return {
-        badge: "bg-purple-50 text-[#7A0C0C] border-purple-200",
-        dot: "bg-[#7A0C0C]",
-      };
     case "Selesai":
       return {
         badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
-        dot: "bg-emerald-500",
+        dot: "bg-emerald-600",
       };
     case "Ditolak":
       return {
-        badge: "bg-red-50 text-red-700 border-red-200",
-        dot: "bg-red-500",
+        badge: "bg-[#F2E6E7] text-[#6E0D14] border-[#D8B4B7]",
+        dot: "bg-[#6E0D14]",
       };
   }
 }
@@ -168,6 +161,19 @@ export default function UserRiwayatLaporanPage() {
     index: number;
   } | null>(null);
 
+  useBodyScrollLock(Boolean(selectedDetail));
+
+  useEffect(() => {
+    if (!selectedDetail || previewGallery !== null) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSelectedDetail(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedDetail, previewGallery]);
+
   // Daftar URL foto valid untuk laporan yang dibuka di modal detail
   const selectedFotoList = useMemo(() => {
     if (!selectedDetail) return [];
@@ -183,7 +189,6 @@ export default function UserRiwayatLaporanPage() {
     Record<number, { foto: string | string[] | null; updatedKey: string }>
   >({});
   const [loadingFotoId, setLoadingFotoId] = useState<number | null>(null);
-  const [loadingRowFotoId, setLoadingRowFotoId] = useState<number | null>(null);
 
   const ensureDetailFotoLoaded = useCallback(
     async (item: LaporanItem): Promise<string | string[] | null> => {
@@ -251,49 +256,6 @@ export default function UserRiwayatLaporanPage() {
     (lap: LaporanItem) => {
       setSelectedDetail(lap);
       void ensureDetailFotoLoaded(lap);
-    },
-    [ensureDetailFotoLoaded]
-  );
-
-  const handleOpenRowFoto = useCallback(
-    async (lap: LaporanItem) => {
-      const existingFotos = getFotoList(
-        lap.foto as string | string[] | null | undefined
-      )
-        .map(resolveFotoUrl)
-        .filter((url) => url.length > 0);
-
-      if (existingFotos.length === 1) {
-        setPreviewGallery({ images: existingFotos, index: 0 });
-        return;
-      }
-      if (existingFotos.length > 1) {
-        setSelectedDetail(lap);
-        return;
-      }
-      if (!lap.has_foto) {
-        return;
-      }
-
-      setLoadingRowFotoId(lap.id_laporan);
-      try {
-        const loadedFoto = await ensureDetailFotoLoaded(lap);
-        const resolvedFotos = getFotoList(
-          loadedFoto as string | string[] | null | undefined
-        )
-          .map(resolveFotoUrl)
-          .filter((url) => url.length > 0);
-
-        if (resolvedFotos.length === 1) {
-          setPreviewGallery({ images: resolvedFotos, index: 0 });
-        } else {
-          setSelectedDetail({ ...lap, foto: loadedFoto });
-        }
-      } finally {
-        setLoadingRowFotoId((current) =>
-          current === lap.id_laporan ? null : current
-        );
-      }
     },
     [ensureDetailFotoLoaded]
   );
@@ -543,10 +505,10 @@ export default function UserRiwayatLaporanPage() {
 
   if (authLoading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-[#F3F4F6]">
-        <div className="flex flex-col items-center gap-3">
-          <Loader2 className="w-8 h-8 animate-spin text-[#7A0C0C]" />
-          <p className="text-slate-600 text-sm font-medium">
+      <div className="flex h-[100dvh] md:h-screen w-full items-center justify-center bg-[#FAFAFA]">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-[#D8CECF] bg-white px-8 py-6">
+          <Loader2 className="w-8 h-8 animate-spin text-[#6E0D14]" />
+          <p className="text-[#4A4243] text-sm font-semibold">
             Memeriksa autentikasi...
           </p>
         </div>
@@ -556,18 +518,20 @@ export default function UserRiwayatLaporanPage() {
 
   const stepsProgres: { key: StatusLaporanTerkini; label: string; num: number }[] = [
     { key: "Terkirim", label: "Terkirim", num: 1 },
-    { key: "Sedang Diverifikasi", label: "Sedang Diverifikasi", num: 2 },
-    { key: "Terverifikasi", label: "Terverifikasi", num: 3 },
-    { key: "Diproses", label: "Diproses", num: 4 },
-    { key: "Selesai", label: "Selesai", num: 5 },
+    { key: "Diproses", label: "Diproses", num: 2 },
+    { key: "Selesai", label: "Selesai", num: 3 },
   ];
 
   const selectedStatus = selectedDetail
     ? normalizeLaporanStatus(selectedDetail.status_terkini)
     : "Terkirim";
 
+  const hasActiveFilter = Boolean(
+    searchTerm || filterStatus !== "Semua" || filterKategori !== "Semua"
+  );
+
   return (
-    <div className="flex h-[100dvh] md:h-screen w-full overflow-hidden bg-[#F3F4F6] font-sans text-slate-800">
+    <div className="flex h-[100dvh] md:h-screen w-full overflow-hidden bg-[#FAFAFA] font-sans antialiased text-[#1A1415]">
       <Sidebar
         activeMenu="riwayat-laporan"
         setActiveMenu={(menu: string) => {
@@ -579,16 +543,52 @@ export default function UserRiwayatLaporanPage() {
         onCloseMobile={() => setIsSidebarOpen(false)}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Navbar
-          pageTitle="Riwayat Laporan"
-          userName={nama}
-          userRole={role}
-          onToggleSidebar={() => setIsSidebarOpen(true)}
-        />
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[#FAFAFA]">
+        {/* A. Sticky Navbar — Solid Deep Maroon */}
+        <header className="sticky top-0 z-30 shrink-0 -mb-px h-16 bg-[#6E0D14] text-white">
+          <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setIsSidebarOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="md:hidden flex items-center justify-center w-10 h-10 -ml-2 rounded-xl text-white hover:bg-white/10 active:bg-white/15 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <Menu className="w-6 h-6 stroke-[2]" />
+              </button>
+              <h1 className="text-[19px] sm:text-xl font-bold tracking-tight text-white truncate">
+                Riwayat Laporan
+              </h1>
+            </div>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-[#F3F4F6] px-3 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 sm:py-4 md:p-6 lg:p-8">
-          <div className="mx-auto max-w-6xl space-y-3 md:space-y-5">
+            <Link
+              href="/profile"
+              aria-label="Profil pengguna"
+              title={`${nama} (${role})`}
+              className="w-10 h-10 rounded-full bg-white text-[#6E0D14] hover:bg-[#F2E6E7] transition-colors flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#6E0D14]"
+            >
+              <User className="w-5 h-5 stroke-[2]" />
+            </Link>
+          </div>
+        </header>
+
+        <main
+          className={`relative flex-1 overflow-x-hidden bg-[#FAFAFA] pb-[max(1.5rem,env(safe-area-inset-bottom))] ${
+            selectedDetail ? "overflow-y-hidden" : "overflow-y-auto"
+          }`}
+        >
+          {/* Hero / Header Extension — Latar Deep Maroon di balik Stat Cards & bagian atas Kartu Daftar */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[196px] sm:h-[212px] bg-[#6E0D14] overflow-hidden"
+          >
+            <div className="absolute -top-6 right-14 sm:right-24 w-24 h-24 border border-white/10" />
+            <div className="absolute -top-10 right-2 w-20 h-32 border border-white/10" />
+            <div className="absolute top-16 -right-6 w-48 h-40 border border-white/10" />
+            <div className="absolute top-24 right-14 w-24 h-24 border border-white/[0.08]" />
+          </div>
+
+          <div className="relative z-10 mx-auto max-w-6xl px-4 pt-3.5 sm:px-6 sm:pt-4 lg:px-8 space-y-4">
             {fetchError && (
               <NetworkErrorAlert
                 message={fetchError}
@@ -597,122 +597,70 @@ export default function UserRiwayatLaporanPage() {
                 onDismiss={() => setFetchError("")}
               />
             )}
-            {/* ═══ KELOMPOK 1: RINGKASAN ARSIP RIWAYAT LAPORAN ═══ */}
+
+            {/* B. 3 KARTU STATISTIK SEJAJAR (grid-cols-3 gap-3) */}
             <section aria-label="Ringkasan Riwayat Laporan">
-              {/* Mobile: 3 Card Status Arsip Kompak */}
-              <div className="md:hidden">
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="bg-white rounded-xl border border-slate-200/80 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-lg bg-red-50 text-[#7A0C0C] flex items-center justify-center border border-red-100 mb-1">
-                      <FileText className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-base font-extrabold text-slate-900 leading-none">
-                      {totalRiwayat}
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 mt-1 truncate max-w-full">
-                      Total Riwayat
-                    </span>
+              <div className="grid grid-cols-3 gap-3 sm:gap-4">
+                {/* 1. Total Riwayat */}
+                <div className="rounded-xl border border-[#D8CECF] bg-white px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center justify-center text-center">
+                  <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#F2E6E7] text-[#6E0D14] border border-[#E5CECF]">
+                    <FileText className="h-4 w-4 stroke-[2]" />
                   </div>
-
-                  <div className="bg-white rounded-xl border border-emerald-200/70 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 mb-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-base font-extrabold text-emerald-600 leading-none">
-                      {selesaiCount}
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 mt-1 truncate max-w-full">
-                      Selesai
-                    </span>
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-red-200/70 shadow-2xs px-1.5 py-2.5 flex flex-col items-center">
-                    <div className="w-7 h-7 rounded-lg bg-red-50 text-red-600 flex items-center justify-center border border-red-100 mb-1">
-                      <XCircle className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-base font-extrabold text-red-700 leading-none">
-                      {ditolakCount}
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 mt-1 truncate max-w-full">
-                      Ditolak
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Desktop: 3 KPI Cards Arsip (Selesai & Ditolak) */}
-              <div className="hidden md:grid md:grid-cols-3 gap-4">
-                <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      TOTAL RIWAYAT
-                    </p>
-                    <h3 className="text-2xl font-extrabold text-slate-900 mt-1">
-                      {totalRiwayat}
-                    </h3>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Selesai &amp; ditolak
-                    </p>
-                  </div>
-                  <div className="w-10 h-10 rounded-xl bg-red-50 text-[#7A0C0C] flex items-center justify-center border border-red-100 shrink-0">
-                    <FileText className="w-5 h-5" />
-                  </div>
+                  <span className="text-xl sm:text-2xl font-extrabold text-[#1A1415] leading-none tabular-nums">
+                    {totalRiwayat}
+                  </span>
+                  <span className="mt-1.5 text-[11px] sm:text-xs font-medium text-[#4A4243] truncate max-w-full">
+                    Total Riwayat
+                  </span>
                 </div>
 
-                <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      SELESAI
-                    </p>
-                    <h3 className="text-2xl font-extrabold text-emerald-600 mt-1">
-                      {selesaiCount}
-                    </h3>
-                    <p className="text-[11px] text-emerald-600/80 mt-1">
-                      Masalah tuntas
-                    </p>
+                {/* 2. Selesai */}
+                <div className="rounded-xl border border-[#D8CECF] bg-white px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center justify-center text-center">
+                  <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 stroke-[2]" />
                   </div>
-                  <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100 shrink-0">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
+                  <span className="text-xl sm:text-2xl font-extrabold text-emerald-700 leading-none tabular-nums">
+                    {selesaiCount}
+                  </span>
+                  <span className="mt-1.5 text-[11px] sm:text-xs font-medium text-[#4A4243] truncate max-w-full">
+                    Selesai
+                  </span>
                 </div>
 
-                <div className="bg-white p-4.5 rounded-2xl border border-slate-200/80 shadow-2xs flex items-center justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                      DITOLAK
-                    </p>
-                    <h3 className="text-2xl font-extrabold text-red-700 mt-1">
-                      {ditolakCount}
-                    </h3>
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      Duplikasi / Tidak valid
-                    </p>
+                {/* 3. Ditolak */}
+                <div className="rounded-xl border border-[#D8CECF] bg-white px-2.5 py-3.5 sm:px-4 sm:py-4 flex flex-col items-center justify-center text-center">
+                  <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-[#F2E6E7] text-[#6E0D14] border border-[#E5CECF]">
+                    <XCircle className="h-4 w-4 stroke-[2]" />
                   </div>
-                  <div className="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center border border-red-100 shrink-0">
-                    <XCircle className="w-5 h-5" />
-                  </div>
+                  <span className="text-xl sm:text-2xl font-extrabold text-[#6E0D14] leading-none tabular-nums">
+                    {ditolakCount}
+                  </span>
+                  <span className="mt-1.5 text-[11px] sm:text-xs font-medium text-[#4A4243] truncate max-w-full">
+                    Ditolak
+                  </span>
                 </div>
               </div>
             </section>
 
-            {/* ═══ KELOMPOK 2: PENCARIAN, FILTER & DAFTAR LAPORAN ═══ */}
+            {/* C. KARTU UTAMA DAFTAR RIWAYAT LAPORAN */}
             <section
               aria-label="Filter dan Daftar Laporan"
-              className="min-w-0 bg-white rounded-2xl border border-slate-200/90 shadow-xs md:border-slate-200/80 md:shadow-2xs overflow-hidden w-full"
+              className="min-w-0 w-full overflow-hidden rounded-2xl border border-[#D8CECF] bg-white"
             >
-              {/* Mobile: Header, Pencarian & Filter terintegrasi di dalam card Daftar Laporan (selaras dengan lihat-status) */}
-              <div className="md:hidden p-3 sm:p-4 border-b border-slate-100 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+              {/* Header Kartu + Search & Filter */}
+              <div className="p-4 sm:p-5 space-y-3.5 border-b border-[#E5DCDE]">
+                <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-800">
+                    <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-[#1A1415] leading-snug">
                       Daftar Riwayat Laporan
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
+                    </h2>
+                    <p className="mt-0.5 text-xs sm:text-[13px] text-[#4A4243]">
                       {filteredList.length} laporan ditemukan
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {(searchTerm || filterStatus !== "Semua" || filterKategori !== "Semua") && (
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {hasActiveFilter && (
                       <button
                         type="button"
                         onClick={() => {
@@ -721,7 +669,7 @@ export default function UserRiwayatLaporanPage() {
                           setFilterKategori("Semua");
                           setCurrentPage(1);
                         }}
-                        className="text-xs font-semibold text-[#7A0C0C] hover:underline cursor-pointer"
+                        className="text-xs font-semibold text-[#6E0D14] hover:underline cursor-pointer"
                       >
                         Reset Filter
                       </button>
@@ -732,335 +680,140 @@ export default function UserRiwayatLaporanPage() {
                       disabled={loading}
                       aria-label="Muat ulang data"
                       title="Muat ulang data"
-                      className="w-8 h-8 shrink-0 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 active:bg-slate-200 rounded-lg text-slate-600 transition-colors cursor-pointer"
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#9C8284] bg-white text-[#1A1415] transition-colors hover:border-[#6E0D14] hover:bg-[#F6ECEC] hover:text-[#6E0D14] disabled:opacity-50 cursor-pointer"
                     >
                       <RefreshCw
-                        className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+                        className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
                       />
                     </button>
                   </div>
                 </div>
 
-                <div className="space-y-2">
+                {/* Search & Filter 2 Kolom */}
+                <div className="space-y-3">
                   <div className="relative">
-                    <Search className="pointer-events-none w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7A6B6C]" />
                     <input
                       type="text"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="Cari ID, lokasi, atau deskripsi..."
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm outline-none transition focus:border-[#7A0C0C] focus:bg-white focus:ring-2 focus:ring-[#7A0C0C]/10"
+                      className="h-11 w-full rounded-xl border border-[#B59FA1] bg-white pl-10 pr-4 text-sm text-[#1A1415] placeholder:text-[#7A6B6C] outline-none transition-colors focus:border-[#6E0D14] focus:ring-2 focus:ring-[#6E0D14]/15"
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      aria-label="Filter status"
-                      value={filterStatus}
-                      onChange={(e) => setFilterStatus(e.target.value)}
-                      className="h-9.5 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 outline-none transition focus:border-[#7A0C0C] focus:bg-white cursor-pointer"
-                    >
-                      <option value="Semua">Semua Status</option>
-                      {STATUS_OPTIONS.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="relative">
+                      <select
+                        aria-label="Filter status"
+                        value={filterStatus}
+                        onChange={(e) => setFilterStatus(e.target.value)}
+                        className="h-11 w-full min-w-0 appearance-none rounded-xl border border-[#B59FA1] bg-white pl-3.5 pr-9 text-sm font-medium text-[#1A1415] outline-none transition-colors focus:border-[#6E0D14] focus:ring-2 focus:ring-[#6E0D14]/15 cursor-pointer"
+                      >
+                        <option value="Semua">Semua Status</option>
+                        {STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4A4243]" />
+                    </div>
 
-                    <select
-                      aria-label="Filter kategori"
-                      value={filterKategori}
-                      onChange={(e) => setFilterKategori(e.target.value)}
-                      className="h-9.5 w-full min-w-0 rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-medium text-slate-700 outline-none transition focus:border-[#7A0C0C] focus:bg-white cursor-pointer"
-                    >
-                      <option value="Semua">Semua Kategori</option>
-                      <option value="Fasilitas">Fasilitas</option>
-                      <option value="Kebersihan">Kebersihan</option>
-                    </select>
+                    <div className="relative">
+                      <select
+                        aria-label="Filter kategori"
+                        value={filterKategori}
+                        onChange={(e) => setFilterKategori(e.target.value)}
+                        className="h-11 w-full min-w-0 appearance-none rounded-xl border border-[#B59FA1] bg-white pl-3.5 pr-9 text-sm font-medium text-[#1A1415] outline-none transition-colors focus:border-[#6E0D14] focus:ring-2 focus:ring-[#6E0D14]/15 cursor-pointer"
+                      >
+                        <option value="Semua">Semua Kategori</option>
+                        <option value="Fasilitas">Fasilitas</option>
+                        <option value="Kebersihan">Kebersihan</option>
+                      </select>
+                      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4A4243]" />
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Panel Pencarian & Filter — Desktop tergabung di bagian atas Kelompok 2 */}
-              <div className="hidden md:flex p-4 border-b border-slate-200/80 flex-row items-center justify-between gap-3">
-                <div className="relative flex-1">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Cari id laporan, deskripsi laporan, atau lokasi..."
-                    className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm outline-none focus:border-[#7A0C0C] transition-colors"
-                  />
-                </div>
-
-                <div className="flex items-center gap-2 flex-wrap">
-                  {/* Filter Status */}
-                  <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
-                  >
-                    <option value="Semua">Status: Semua</option>
-                    {STATUS_OPTIONS.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* Filter Kategori */}
-                  <select
-                    value={filterKategori}
-                    onChange={(e) => setFilterKategori(e.target.value)}
-                    className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 outline-none cursor-pointer"
-                  >
-                    <option value="Semua">Kategori: Semua</option>
-                    <option value="Fasilitas">Fasilitas</option>
-                    <option value="Kebersihan">Kebersihan</option>
-                  </select>
-
-                  <button
-                    onClick={() => void fetchLaporan(false)}
-                    disabled={loading}
-                    aria-label="Muat ulang data"
-                    className="w-8 h-8 inline-flex items-center justify-center bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-600 transition-colors cursor-pointer shrink-0"
-                    title="Muat ulang data"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
-                    />
-                  </button>
-                </div>
+              {/* Header Pembatas LAPORAN */}
+              <div className="border-b border-[#E5DCDE] bg-[#FAFAFA] px-4 py-2.5 sm:px-5">
+                <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#6E6566]">
+                  LAPORAN
+                </h3>
               </div>
 
-              {/* Tabel Mobile — fit 1 layar tanpa scroll horizontal, klik baris untuk detail */}
-              <div className="md:hidden w-full">
-                <div className="px-3 py-2.5 bg-slate-50/80 border-b border-slate-200/80">
-                  <h3 className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    LAPORAN
-                  </h3>
+              {/* Daftar Item Laporan */}
+              {loading ? (
+                <div className="py-12 text-center text-xs sm:text-sm text-[#4A4243]">
+                  <Loader2 className="mx-auto mb-2.5 h-6 w-6 animate-spin text-[#6E0D14]" />
+                  Memuat riwayat laporan...
                 </div>
-                <table className="w-full table-fixed text-left border-collapse">
-                  <colgroup>
-                    <col />
-                    <col className="w-[106px]" />
-                  </colgroup>
-                  <tbody className="divide-y divide-slate-100">
-                    {loading ? (
-                      <tr>
-                        <td
-                          colSpan={2}
-                          className="py-10 text-center text-xs text-slate-400"
-                        >
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#7A0C0C]" />
-                          Memuat riwayat laporan...
-                        </td>
-                      </tr>
-                    ) : paginatedData.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={2}
-                          className="py-10 text-center text-xs text-slate-400"
-                        >
-                          {archivedLaporanList.length === 0
-                            ? "Belum ada riwayat laporan yang selesai atau ditolak."
-                            : "Tidak ada riwayat laporan yang sesuai filter."}
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedData.map((lap) => {
-                        const statusNorm = normalizeLaporanStatus(lap.status_terkini);
-                        const statusStyle = getStatusBadgeStyle(statusNorm);
+              ) : paginatedData.length === 0 ? (
+                <div className="px-4 py-12 text-center text-xs sm:text-sm text-[#4A4243]">
+                  {archivedLaporanList.length === 0
+                    ? "Belum ada riwayat laporan yang selesai atau ditolak."
+                    : "Tidak ada riwayat laporan yang sesuai pencarian atau filter."}
+                </div>
+              ) : (
+                <div className="divide-y divide-gray-200">
+                  {paginatedData.map((lap) => {
+                    const statusNorm = normalizeLaporanStatus(lap.status_terkini);
+                    const statusStyle = getStatusBadgeStyle(statusNorm);
 
-                        return (
-                          <tr
-                            key={`mobile-${lap.id_laporan}`}
-                            role="button"
-                            tabIndex={0}
-                            onClick={() => handleOpenDetail(lap)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                handleOpenDetail(lap);
-                              }
-                            }}
-                            className="active:bg-red-50/60 hover:bg-slate-50/90 transition-colors cursor-pointer"
+                    return (
+                      <div
+                        key={lap.id_laporan}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleOpenDetail(lap)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOpenDetail(lap);
+                          }
+                        }}
+                        className="flex items-center justify-between gap-3 sm:gap-4 bg-white px-4 py-4 sm:px-5 transition-colors hover:bg-[#FAF6F6] active:bg-[#F6ECEC]/70 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#6E0D14]"
+                      >
+                        {/* Kiri: Lokasi + Deskripsi + Tanggal & Pill Kategori */}
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="flex items-center gap-1.5 min-w-0 text-[13.5px] sm:text-sm font-bold text-[#1A1415]">
+                            <MapPin className="h-4 w-4 shrink-0 text-[#6E0D14] stroke-[2]" />
+                            <span className="truncate">{lap.lokasi || "-"}</span>
+                          </p>
+                          <p className="text-xs sm:text-[13px] text-[#4A4243] line-clamp-1">
+                            {lap.deskripsi || "-"}
+                          </p>
+                          <div className="pt-1 flex flex-wrap items-center gap-2 text-xs text-[#4A4243]">
+                            <span className="font-medium text-[#4A4243] tabular-nums">
+                              {lap.tanggal_kejadian || "-"}
+                            </span>
+                            <span aria-hidden="true" className="text-[#9C8284]">
+                              •
+                            </span>
+                            <span className="inline-flex items-center rounded-md border border-[#E5CECF] bg-[#F2E6E7] px-2.5 py-0.5 text-[11px] font-semibold text-[#6E0D14]">
+                              {lap.kategori_laporan}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Kanan: Pill Badge Status */}
+                        <div className="shrink-0">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap ${statusStyle.badge}`}
                           >
-                            <td className="px-3 py-3 align-middle min-w-0">
-                              <p className="font-bold text-slate-900 text-xs flex items-center gap-1 min-w-0">
-                                <MapPin className="w-3.5 h-3.5 shrink-0 text-[#7A0C0C]" />
-                                <span className="truncate">{lap.lokasi || "-"}</span>
-                              </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
-                                {lap.deskripsi}
-                              </p>
-                              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-400">
-                                <span className="font-medium text-slate-500">
-                                  {lap.tanggal_kejadian || "-"}
-                                </span>
-                                <span>•</span>
-                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-semibold border border-slate-200/70">
-                                  {lap.kategori_laporan}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="px-3 py-3 align-middle text-right">
-                              <span
-                                className={`inline-flex max-w-full items-center gap-1 px-2 py-1 rounded-full text-[10px] font-semibold border ${statusStyle.badge}`}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusStyle.dot}`}
-                                />
-                                <span className="truncate">
-                                  {statusNorm === "Sedang Diverifikasi"
-                                    ? "Diverifikasi"
-                                    : statusNorm}
-                                </span>
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Tabel Desktop (dipertahankan) */}
-              <div className="hidden md:block overflow-x-auto w-full">
-                <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                  <thead className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <tr>
-                      <th className="px-4 py-3.5 whitespace-nowrap">
-                        Tanggal & Waktu
-                      </th>
-                      <th className="px-4 py-3.5">Lokasi & Deskripsi Kejadian</th>
-                      <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                        Kategori
-                      </th>
-                      <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                        Status
-                      </th>
-                      <th className="px-4 py-3.5 whitespace-nowrap text-center">
-                        Lampiran
-                      </th>
-                      <th className="px-4 py-3.5 text-right whitespace-nowrap">
-                        Aksi
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {loading ? (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="py-12 text-center text-slate-400"
-                        >
-                          <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#7A0C0C]" />
-                          Memuat riwayat laporan...
-                        </td>
-                      </tr>
-                    ) : paginatedData.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={6}
-                          className="py-12 text-center text-slate-400"
-                        >
-                          {archivedLaporanList.length === 0
-                            ? "Belum ada riwayat laporan yang selesai atau ditolak."
-                            : "Tidak ada riwayat laporan yang sesuai pencarian atau filter."}
-                        </td>
-                      </tr>
-                    ) : (
-                      paginatedData.map((lap) => {
-                        const rawFoto = lap.foto as
-                          | string
-                          | string[]
-                          | null
-                          | undefined;
-                        const rowFotos = getFotoList(rawFoto)
-                          .map(resolveFotoUrl)
-                          .filter((url) => url.length > 0);
-                        const firstFotoUrl = rowFotos[0] || "";
-
-                        return (
-                          <tr
-                            key={lap.id_laporan}
-                            className="hover:bg-slate-50/80 transition-colors"
-                          >
-                            <td className="px-4 py-3.5 align-middle whitespace-nowrap text-xs text-slate-500">
-                              <span className="font-semibold text-slate-800 block">
-                                {lap.tanggal_kejadian || "-"}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 align-middle">
-                              <p className="font-bold text-slate-900 text-xs sm:text-sm flex items-center gap-1.5 min-w-0">
-                                <MapPin className="w-3.5 h-3.5 shrink-0 text-[#7A0C0C]" />
-                                <span className="truncate">{lap.lokasi || "-"}</span>
-                              </p>
-                              <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">
-                                {lap.deskripsi}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                              <span className="inline-block px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                                {lap.kategori_laporan}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap">
-                              {renderStatusBadge(lap.status_terkini)}
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-center whitespace-nowrap text-xs text-slate-500">
-                              {firstFotoUrl || Boolean(lap.has_foto) ? (
-                                <button
-                                  type="button"
-                                  disabled={loadingRowFotoId === lap.id_laporan}
-                                  onClick={() => {
-                                    void handleOpenRowFoto(lap);
-                                  }}
-                                  title="Klik untuk melihat foto"
-                                  className="inline-flex items-center gap-1 bg-slate-100 hover:bg-red-50 hover:text-[#7A0C0C] hover:border-red-200 px-2.5 py-1 rounded-md border border-slate-200 text-slate-700 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-60"
-                                >
-                                  {loadingRowFotoId === lap.id_laporan ? (
-                                    <Loader2 className="w-3 h-3 shrink-0 animate-spin" />
-                                  ) : (
-                                    <Paperclip className="w-3 h-3 shrink-0" />
-                                  )}
-                                  <span>
-                                    {rowFotos.length > 1
-                                      ? `Foto (${rowFotos.length})`
-                                      : "Foto"}
-                                  </span>
-                                </button>
-                              ) : hasBlobFoto(rawFoto) ? (
-                                <span
-                                  className="text-[11px] text-amber-600 italic"
-                                  title="File tidak terunggah ke server"
-                                >
-                                  Gagal unggah
-                                </span>
-                              ) : (
-                                <span className="text-slate-300">-</span>
-                              )}
-                            </td>
-                            <td className="px-4 py-3.5 align-middle text-right whitespace-nowrap">
-                              <button
-                                onClick={() => handleOpenDetail(lap)}
-                                className="px-3.5 py-1.5 rounded-lg bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-xs font-semibold shadow-2xs transition-all inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <span>Detail</span>
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full shrink-0 ${statusStyle.dot}`}
+                            />
+                            <span>{statusNorm}</span>
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Pagination */}
               <div className="px-3 md:px-4 py-3 bg-slate-50/50 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500">
@@ -1154,7 +907,7 @@ export default function UserRiwayatLaporanPage() {
             </div>
 
             {/* Isi Konten Scrollable */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5 sm:space-y-6 text-xs sm:text-sm">
+            <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5 sm:space-y-6 text-xs sm:text-sm">
               {/* Grid Info Utama */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
@@ -1321,45 +1074,65 @@ export default function UserRiwayatLaporanPage() {
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                  {stepsProgres.map((st) => {
-                    const isCurrent = selectedStatus === st.key;
-                    return (
-                      <div
-                        key={st.key}
-                        className={`p-3 rounded-2xl border text-left transition-all ${
-                          isCurrent
-                            ? "bg-red-50/60 border-red-200 text-red-900 shadow-2xs"
-                            : "bg-slate-50/70 border-slate-200/80 text-slate-500"
-                        }`}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <span
-                            className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
-                              isCurrent
-                                ? "bg-red-700 text-white"
-                                : "bg-slate-200 text-slate-600"
-                            }`}
-                          >
-                            {st.num}
-                          </span>
-                          {isCurrent && (
-                            <span className="text-[9px] font-extrabold uppercase text-red-600 tracking-wider">
-                              SAAT INI
-                            </span>
-                          )}
-                        </div>
-                        <p
-                          className={`text-xs font-bold ${
-                            isCurrent ? "text-red-900" : "text-slate-600"
+                {selectedStatus === "Ditolak" ? (
+                  <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-red-700">
+                    <div className="flex items-center gap-2 font-bold text-xs sm:text-sm">
+                      <XCircle className="w-4 h-4 shrink-0" />
+                      <span>Laporan Ditolak</span>
+                    </div>
+                    <p className="mt-1 text-xs text-red-600">
+                      Laporan tidak dilanjutkan ke tahap penanganan.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {stepsProgres.map((st, idx) => {
+                      const currentIdx = stepsProgres.findIndex((s) => s.key === selectedStatus);
+                      const isCurrent = selectedStatus === st.key;
+                      const isCompleted = currentIdx > idx;
+                      return (
+                        <div
+                          key={st.key}
+                          className={`p-3 rounded-2xl border text-left transition-all ${
+                            isCurrent || isCompleted
+                              ? "bg-red-50/60 border-red-200 text-red-900 shadow-2xs"
+                              : "bg-slate-50/70 border-slate-200/80 text-slate-500"
                           }`}
                         >
-                          {st.label}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
+                          <div className="flex items-center gap-1.5 mb-1">
+                            <span
+                              className={`w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                isCompleted
+                                  ? "bg-emerald-600 text-white"
+                                  : isCurrent
+                                    ? "bg-red-700 text-white"
+                                    : "bg-slate-200 text-slate-600"
+                              }`}
+                            >
+                              {isCompleted ? (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              ) : (
+                                st.num
+                              )}
+                            </span>
+                            {isCurrent && (
+                              <span className="text-[9px] font-extrabold uppercase text-red-600 tracking-wider">
+                                SAAT INI
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`text-xs font-bold ${
+                              isCurrent || isCompleted ? "text-red-900" : "text-slate-600"
+                            }`}
+                          >
+                            {st.label}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Riwayat Perubahan Status */}
@@ -1428,7 +1201,7 @@ export default function UserRiwayatLaporanPage() {
                 <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 px-3 py-2 sm:py-1.5 rounded-xl border border-amber-200/60 w-full sm:w-auto">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>
-                    Pengajuan ini masih dapat diubah sebelum diverifikasi.
+                    Pengajuan ini masih dapat diubah sebelum diproses.
                   </span>
                 </div>
               ) : (

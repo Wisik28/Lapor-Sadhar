@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 
 const PUBLIC_ROUTES = ['/login', '/register', '/admin/login', '/admin/forgot-password', '/forgot-password'];
 
-const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/dashboard', '/admin/ubah-status', '/admin/riwayat', '/admin/kata-kunci'];
+const READ_ONLY_BLOCKED_ADMIN_ROUTES = ['/admin/ubah-status', '/admin/riwayat', '/admin/kata-kunci'];
 
 const PROTECTED_ROUTES = [
   '/buat-laporan',
@@ -57,10 +57,6 @@ function isReadOnlyAdminSession(user: CookieSessionUser | null): boolean {
 }
 
 function isBlockedForReadOnlyAdmin(pathname: string): boolean {
-  if (pathname === '/admin' || pathname === '/admin/') {
-    return true;
-  }
-
   return READ_ONLY_BLOCKED_ADMIN_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`)
   );
@@ -112,10 +108,7 @@ export function middleware(request: NextRequest) {
     }
 
     if (hasValidAdminAuth) {
-      const adminHome = isReadOnlyAdminSession(parsedAdminCookie)
-        ? '/admin/prioritas'
-        : '/admin/dashboard';
-      return NextResponse.redirect(new URL(adminHome, request.url));
+      return NextResponse.redirect(new URL('/admin/dashboard', request.url));
     }
 
     return NextResponse.redirect(new URL('/login', request.url));
@@ -128,7 +121,7 @@ export function middleware(request: NextRequest) {
       }
 
       if (isReadOnlyAdminSession(parsedAdminCookie) && isBlockedForReadOnlyAdmin(pathname)) {
-        return NextResponse.redirect(new URL('/admin/prioritas', request.url));
+        return NextResponse.redirect(new URL('/admin/dashboard', request.url));
       }
 
       return NextResponse.next();

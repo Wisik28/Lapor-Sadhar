@@ -4,7 +4,6 @@ import React from "react";
 
 export type AdminDashboardStatus =
   | "Terkirim"
-  | "Diverifikasi"
   | "Diproses"
   | "Ditolak"
   | "Selesai";
@@ -13,8 +12,9 @@ export function normalizeAdminStatus(val?: string | null): AdminDashboardStatus 
   const s = (val || "Terkirim").trim().toLowerCase();
   if (s.includes("tolak")) return "Ditolak";
   if (s.includes("selesai")) return "Selesai";
-  if (s.includes("proses") || s.includes("kerja")) return "Diproses";
-  if (s.includes("verifikasi")) return "Diverifikasi";
+  if (s.includes("proses") || s.includes("kerja") || s.includes("verifikasi")) {
+    return "Diproses";
+  }
   return "Terkirim";
 }
 
@@ -26,11 +26,6 @@ const STATUS_STYLE_MAP: Record<
     badge: "bg-blue-50 text-[#3B82F6] border-blue-200/60",
     dot: "bg-[#3B82F6]",
     label: "Terkirim",
-  },
-  Diverifikasi: {
-    badge: "bg-indigo-50 text-indigo-600 border-indigo-200/60",
-    dot: "bg-indigo-600",
-    label: "Diverifikasi",
   },
   Diproses: {
     badge: "bg-amber-50 text-[#F59E0B] border-amber-200/60",
