@@ -11,7 +11,9 @@ import {
   safeFetch,
 } from '@/lib/networkError';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+// [TEMP DISABLED - Original Localhost Config]
+// const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || '/api-backend';
 
 function getAuthHeaders() {
   const token = typeof window !== 'undefined' ? getAuthToken(false) : null;

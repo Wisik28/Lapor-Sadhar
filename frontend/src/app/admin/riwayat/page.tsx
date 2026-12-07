@@ -176,8 +176,12 @@ function resolveFotoUrl(rawFoto: string): string {
   if (/^\/?storage\//i.test(trimmed)) {
     return getBaseFotoUrl(trimmed);
   }
+  // [TEMP DISABLED - Original Localhost Config]
+  // const apiBase = (
+  //   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
+  // ).replace(/\/api\/?$/, "");
   const apiBase = (
-    process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api"
+    process.env.NEXT_PUBLIC_API_URL || "/api-backend"
   ).replace(/\/api\/?$/, "");
   return `${apiBase}/storage/${trimmed.replace(/^\/+/, "")}`;
 }
