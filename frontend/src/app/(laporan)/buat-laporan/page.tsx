@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -70,6 +71,7 @@ export default function BuatLaporanPage() {
   const [isDragging, setIsDragging] = useState(false);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
+  const [isHeaderScrolled, setIsHeaderScrolled] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const detailLokasiInputRef = useRef<HTMLInputElement>(null);
 
@@ -242,6 +244,21 @@ export default function BuatLaporanPage() {
     await clearForm();
   };
 
+  // Sinkronkan warna latar Sticky Navbar saat konten utama di-scroll
+  useEffect(() => {
+    if (authLoading) return;
+    const mainEl = mainRef.current;
+    if (!mainEl) return;
+
+    const handleScroll = () => {
+      setIsHeaderScrolled(mainEl.scrollTop > 8);
+    };
+
+    handleScroll();
+    mainEl.addEventListener('scroll', handleScroll, { passive: true });
+    return () => mainEl.removeEventListener('scroll', handleScroll);
+  }, [authLoading]);
+
   if (authLoading) {
     return (
       <div className="flex h-[100dvh] md:h-screen w-full items-center justify-center bg-white">
@@ -258,49 +275,78 @@ export default function BuatLaporanPage() {
       <Sidebar isOpenMobile={isSidebarOpen} onCloseMobile={() => setIsSidebarOpen(false)} />
 
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-white">
-        {/* 1. Sticky Navbar — Solid Deep Maroon */}
-        <header className="sticky top-0 z-30 shrink-0 -mb-px h-16 bg-[#6E0D14] text-white">
-          <div className="max-w-xl mx-auto w-full h-full px-5 sm:px-6 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={() => setIsSidebarOpen(true)}
-                aria-label="Buka menu navigasi"
-                className="md:hidden flex items-center justify-center w-10 h-10 -ml-2 rounded-xl text-white hover:bg-white/10 active:bg-white/15 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-              >
-                <Menu className="w-6 h-6 stroke-[2]" />
-              </button>
-              <h1 className="text-[19px] sm:text-xl font-bold tracking-tight text-white truncate">
-                Buat Laporan
-              </h1>
-            </div>
-
-            <Link
-              href="/profile"
-              aria-label="Profil pengguna"
-              title={`${currentUser.nama} (${currentUser.role})`}
-              className="w-10 h-10 rounded-full bg-white text-[#6E0D14] hover:bg-[#F2E6E7] transition-colors flex items-center justify-center shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#6E0D14]"
-            >
-              <User className="w-5 h-5 stroke-[2]" />
-            </Link>
-          </div>
-        </header>
-
         <main
           ref={mainRef}
           className="relative flex-1 overflow-y-auto bg-white flex flex-col"
         >
-          {/* Hero Section — Menyatu dengan Sticky Navbar */}
-          <section className="relative shrink-0 bg-[#6E0D14] text-white overflow-hidden pt-4 pb-11 sm:pt-5 sm:pb-12">
-            {/* Aksen Garis Geometris Minimalis */}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true">
-              <div className="absolute -top-8 right-16 sm:right-24 w-24 h-24 border border-white/10" />
-              <div className="absolute -top-12 right-3 w-20 h-32 border border-white/10" />
-              <div className="absolute top-20 -right-8 w-52 h-44 border border-white/10" />
-              <div className="absolute top-28 right-12 w-28 h-28 border border-white/[0.08]" />
-            </div>
+          {/* 1. Sticky Navbar — Transparan menyatu dengan hero di posisi atas, solid Deep Maroon saat scroll */}
+          <header
+            className={`sticky top-0 z-30 shrink-0 h-16 text-white transition-colors duration-200 ${
+              isHeaderScrolled
+                ? 'bg-[#6E0D14] shadow-[0_2px_12px_rgba(40,4,8,0.22)]'
+                : 'bg-transparent'
+            }`}
+          >
+            <div className="max-w-xl mx-auto w-full h-full px-5 sm:px-6 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsSidebarOpen(true)}
+                  aria-label="Buka menu navigasi"
+                  className="md:hidden flex items-center justify-center w-10 h-10 -ml-2 rounded-xl text-white hover:bg-white/10 active:bg-white/15 transition-colors shrink-0 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                >
+                  <Menu className="w-6 h-6 stroke-[2]" />
+                </button>
+                <h1 className="text-[19px] sm:text-xl font-bold tracking-tight text-white truncate drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]">
+                  Buat Laporan
+                </h1>
+              </div>
 
-            <div className="relative z-10 max-w-xl mx-auto px-5 sm:px-6">
+              <Link
+                href="/profile"
+                aria-label="Profil pengguna"
+                title={`${currentUser.nama} (${currentUser.role})`}
+                className="w-10 h-10 rounded-full bg-white text-[#6E0D14] hover:bg-[#F2E6E7] transition-colors flex items-center justify-center shrink-0 shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#6E0D14]"
+              >
+                <User className="w-5 h-5 stroke-[2]" />
+              </Link>
+            </div>
+          </header>
+
+          {/* Hero Section — Menyatu mulus di belakang Sticky Navbar dengan latar bg_laporan1.jpeg + gradasi Deep Maroon */}
+          <section className="relative shrink-0 -mt-16 bg-[#6E0D14] text-white overflow-hidden pt-[82px] pb-12 sm:pt-[88px] sm:pb-14">
+            {/* Layer 1: Foto Kampus USD (bg_laporan1.jpeg) */}
+            <Image
+              src="/assets/bg_laporan1.jpeg"
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              aria-hidden="true"
+              className="pointer-events-none object-cover object-[center_45%] sm:object-[center_42%] scale-[1.01] select-none"
+            />
+
+            {/* Layer 2: Multi-stop Deep Maroon Gradient Overlay */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(110, 13, 20, 0.88) 0%, rgba(110, 13, 20, 0.75) 48%, rgba(92, 9, 15, 0.95) 100%)',
+              }}
+            />
+
+            {/* Layer 3: Subtle Vignette untuk kontras & keterbacaan teks optimal */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 35%, rgba(110, 13, 20, 0.05) 0%, rgba(58, 5, 9, 0.32) 100%)',
+              }}
+            />
+
+            <div className="relative z-10 max-w-xl mx-auto px-5 sm:px-6 drop-shadow-[0_1px_2px_rgba(0,0,0,0.22)]">
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}

@@ -1528,10 +1528,10 @@ function UbahStatusLaporanContent() {
                         </div>
                       </section>
 
-                      {/* Kartu 2: Deskripsi Laporan (aksen garis kiri Deep Maroon) */}
+                      {/* Kartu 2: Deskripsi Laporan */}
                       <section
                         aria-label="Deskripsi Laporan"
-                        className="rounded-xl border border-[#E5E0E0] border-l-4 border-l-[#6E0D14] bg-white p-6"
+                        className="rounded-xl border border-[#E5E0E0] bg-white p-6"
                       >
                         <div className="mb-3.5 flex items-center gap-2">
                           <FileText className="h-4 w-4 text-[#6E0D14] stroke-[2]" />
@@ -1638,7 +1638,7 @@ function UbahStatusLaporanContent() {
                     {/* Kolom Kiri (8): Kartu Tindak Lanjut & Ubah Status */}
                     <section
                       aria-label="Tindak Lanjut dan Ubah Status Laporan"
-                      className="overflow-hidden rounded-xl border border-[#E5E0E0] border-t-4 border-t-[#6E0D14] bg-white lg:col-span-8"
+                      className="overflow-hidden rounded-xl border border-[#E5E0E0] bg-white lg:col-span-8"
                     >
                       <div className="border-b border-[#EFEAEA] px-6 py-5">
                         <h2 className="text-lg font-extrabold tracking-tight text-[#1A1415]">
@@ -2182,7 +2182,7 @@ function UbahStatusLaporanContent() {
               <span>Mengalihkan ke halaman Dashboard...</span>
             </div>
 
-            <div className="mt-5">
+            {/* <div className="mt-5">
               <button
                 type="button"
                 onClick={navigateToDashboard}
@@ -2190,7 +2190,7 @@ function UbahStatusLaporanContent() {
               >
                 Ke Dashboard Sekarang
               </button>
-            </div>
+            </div> */}
           </div>
         </div>
       )}

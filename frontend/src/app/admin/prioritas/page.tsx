@@ -21,6 +21,7 @@ import { isActiveLaporanStatus } from "@/lib/laporanStatus";
 import { subscribeAdminNotificationSync } from "@/lib/notificationEvents";
 import { getReporterIdentityLabel } from "@/lib/reporterIdentity";
 import {
+  Flame,
   ShieldAlert,
   AlertTriangle,
   Clock,
@@ -38,7 +39,6 @@ import {
 import {
   priorityApi,
   PriorityReportItem,
-  PrioritySummary,
 } from "@/lib/priorityApi";
 import { PriorityScoreBadge } from "@/components/priority/PriorityScoreBadge";
 import { PriorityDetailModal } from "@/components/priority/PriorityDetailModal";
@@ -107,6 +107,41 @@ function extractReportDateParts(rawDate?: string | null): {
   return null;
 }
 
+type PriorityBucket = "sangat_tinggi" | "tinggi" | "sedang" | "rendah";
+
+/**
+ * Mengelompokkan laporan secara eksklusif ke 1 dari 4 skala prioritas sistem
+ * (Sangat Tinggi/Kritis, Tinggi, Sedang, Rendah) tanpa penghitungan ganda.
+ */
+function resolvePriorityBucket(item: PriorityReportItem): PriorityBucket {
+  const normalized = (item.priority_level ?? "")
+    .toString()
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+
+  if (normalized === "kritis" || normalized === "sangat tinggi") {
+    return "sangat_tinggi";
+  }
+  if (normalized === "tinggi") {
+    return "tinggi";
+  }
+  if (normalized === "sedang") {
+    return "sedang";
+  }
+  if (normalized === "rendah") {
+    return "rendah";
+  }
+
+  // Fallback berbasis rentang skor prioritas standar (81-100, 61-80, 31-60, 0-30)
+  const score = Number(item.priority_score ?? 0);
+  if (score >= 81) return "sangat_tinggi";
+  if (score >= 61) return "tinggi";
+  if (score >= 31) return "sedang";
+  return "rendah";
+}
+
 function AdminPriorityDashboardContent() {
   const router = useRouter();
   const pathname = usePathname();
@@ -126,7 +161,6 @@ function AdminPriorityDashboardContent() {
 
   // Data state
   const [reports, setReports] = useState<PriorityReportItem[]>([]);
-  const [summary, setSummary] = useState<PrioritySummary | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -248,7 +282,7 @@ function AdminPriorityDashboardContent() {
       }
 
       try {
-        const { reports: reportsData, summary: inlineSummary } =
+        const { reports: reportsData } =
           await priorityApi.getReportsWithSummary(
             isReadOnly
               ? undefined
@@ -280,14 +314,6 @@ function AdminPriorityDashboardContent() {
           } else {
             setSelectedReport(refreshed);
           }
-        }
-
-        if (inlineSummary) {
-          setSummary(inlineSummary);
-        } else {
-          const fallbackSummary = await priorityApi.getSummary(signal);
-          if (signal?.aborted) return;
-          setSummary(fallbackSummary);
         }
       } catch (err: unknown) {
         if (isAbortError(err)) {
@@ -468,6 +494,34 @@ function AdminPriorityDashboardContent() {
     seenReportIds,
   ]);
 
+  const priorityCounts = useMemo(() => {
+    let sangatTinggi = 0;
+    let tinggi = 0;
+    let sedang = 0;
+    let rendah = 0;
+
+    for (const report of displayedReports) {
+      const bucket = resolvePriorityBucket(report);
+      if (bucket === "sangat_tinggi") {
+        sangatTinggi += 1;
+      } else if (bucket === "tinggi") {
+        tinggi += 1;
+      } else if (bucket === "sedang") {
+        sedang += 1;
+      } else {
+        rendah += 1;
+      }
+    }
+
+    return {
+      total: displayedReports.length,
+      sangatTinggi,
+      tinggi,
+      sedang,
+      rendah,
+    };
+  }, [displayedReports]);
+
   const unreadDisplayedCount = useMemo(
     () =>
       displayedReports.filter(
@@ -564,126 +618,113 @@ function AdminPriorityDashboardContent() {
       {/* Konten Utama */}
       <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto space-y-6">
-          {/* Kartu Ringkasan Jumlah Laporan Berdasarkan Prioritas */}
-          {(() => {
-            const summarySource = hasPeriodFilter ? periodReports : activePriorityReports;
-            const useServerSummary = !hasPeriodFilter && Boolean(summary);
-            const totalCount = useServerSummary
-              ? (summary?.total_laporan ?? summarySource.length)
-              : summarySource.length;
-            const tinggiCount = useServerSummary
-              ? (summary?.kritis_berat ?? 0) + (summary?.tinggi ?? 0)
-              : summarySource.filter(
-                  (r) =>
-                    r.priority_level === "tinggi" ||
-                    r.priority_level === "kritis" ||
-                    r.severity_level === "berat"
-                ).length;
-            const sedangCount = useServerSummary
-              ? (summary?.sedang ?? 0)
-              : summarySource.filter(
-                  (r) =>
-                    r.priority_level === "sedang" &&
-                    r.severity_level !== "berat"
-                ).length;
-            const rendahCount = useServerSummary
-              ? (summary?.rendah ?? 0)
-              : summarySource.filter(
-                  (r) =>
-                    r.severity_level !== "berat" &&
-                    r.priority_level !== "kritis" &&
-                    r.priority_level !== "tinggi" &&
-                    r.priority_level !== "sedang"
-                ).length;
-
-            return (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {/* Card 1: Total Laporan */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                      Total Laporan
-                    </span>
-                    <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
-                      <FileText className="w-4 h-4" />
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-slate-900">
-                      {totalCount}
-                    </span>
-                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      Total laporan yang perlu ditangani
-                    </p>
-                  </div>
-                  <div className="absolute top-0 right-0 w-2 h-full bg-[#7A0C0C]" />
-                </div>
-
-                {/* Card 2: Prioritas Tinggi */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-red-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-red-700 uppercase tracking-wider">
-                      Prioritas Tinggi
-                    </span>
-                    <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
-                      <ShieldAlert className="w-4 h-4" />
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-red-900">
-                      {tinggiCount}
-                    </span>
-                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      Membutuhkan penanganan segera
-                    </p>
-                  </div>
-                  <div className="absolute top-0 right-0 w-2 h-full bg-red-600" />
-                </div>
-
-                {/* Card 3: Prioritas Sedang */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-amber-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-700 uppercase tracking-wider">
-                      Prioritas Sedang
-                    </span>
-                    <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-                      <AlertTriangle className="w-4 h-4" />
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-amber-900">
-                      {sedangCount}
-                    </span>
-                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      Gangguan fungsi fasilitas / kenyamanan
-                    </p>
-                  </div>
-                  <div className="absolute top-0 right-0 w-2 h-full bg-amber-500" />
-                </div>
-
-                {/* Card 4: Prioritas Rendah */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-white border border-emerald-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-emerald-700 uppercase tracking-wider">
-                      Prioritas Rendah
-                    </span>
-                    <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-                      <CheckCircle2 className="w-4 h-4" />
-                    </div>
-                  </div>
-                  <div className="mt-3">
-                    <span className="text-2xl sm:text-3xl font-extrabold text-emerald-900">
-                      {rendahCount}
-                    </span>
-                    <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                      Kerusakan ringan / perawatan rutin
-                    </p>
-                  </div>
-                  <div className="absolute top-0 right-0 w-2 h-full bg-emerald-500" />
+          {/* Kartu Ringkasan Jumlah Laporan Berdasarkan 4 Skala Prioritas (5 Kartu untuk Semua Role Admin) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            {/* Card 1: Total Laporan */}
+            <div className="sm:col-span-2 lg:col-span-1 p-4 pr-5 rounded-2xl bg-white border border-slate-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide leading-snug">
+                  Total Laporan
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
                 </div>
               </div>
-            );
-          })()}
+              <div className="mt-3">
+                <span className="text-2xl sm:text-3xl font-extrabold text-slate-900 tabular-nums">
+                  {priorityCounts.total}
+                </span>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">
+                  Total laporan yang perlu ditangani
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 w-1.5 h-full bg-slate-600" />
+            </div>
+
+            {/* Card 2: Prioritas Sangat Tinggi */}
+            <div className="p-4 pr-5 rounded-2xl bg-white border border-[#6E0D14]/35 shadow-2xs flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold text-[#6E0D14] uppercase tracking-wide leading-snug">
+                  Prioritas Sangat Tinggi
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-[#F6ECEC] text-[#6E0D14] flex items-center justify-center shrink-0">
+                  <Flame className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-3">
+                <span className="text-2xl sm:text-3xl font-extrabold text-[#6E0D14] tabular-nums">
+                  {priorityCounts.sangatTinggi}
+                </span>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">
+                  Kondisi kritis / butuh penanganan darurat
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 w-1.5 h-full bg-[#6E0D14]" />
+            </div>
+
+            {/* Card 3: Prioritas Tinggi */}
+            <div className="p-4 pr-5 rounded-2xl bg-white border border-red-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold text-red-600 uppercase tracking-wide leading-snug">
+                  Prioritas Tinggi
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-3">
+                <span className="text-2xl sm:text-3xl font-extrabold text-red-700 tabular-nums">
+                  {priorityCounts.tinggi}
+                </span>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">
+                  Membutuhkan penanganan segera
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 w-1.5 h-full bg-red-500" />
+            </div>
+
+            {/* Card 4: Prioritas Sedang */}
+            <div className="p-4 pr-5 rounded-2xl bg-white border border-amber-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold text-amber-700 uppercase tracking-wide leading-snug">
+                  Prioritas Sedang
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-3">
+                <span className="text-2xl sm:text-3xl font-extrabold text-amber-900 tabular-nums">
+                  {priorityCounts.sedang}
+                </span>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">
+                  Gangguan fungsi fasilitas / kenyamanan
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 w-1.5 h-full bg-amber-500" />
+            </div>
+
+            {/* Card 5: Prioritas Rendah */}
+            <div className="p-4 pr-5 rounded-2xl bg-white border border-emerald-200/80 shadow-2xs flex flex-col justify-between relative overflow-hidden">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide leading-snug">
+                  Prioritas Rendah
+                </span>
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="mt-3">
+                <span className="text-2xl sm:text-3xl font-extrabold text-emerald-900 tabular-nums">
+                  {priorityCounts.rendah}
+                </span>
+                <p className="text-[11px] text-slate-500 font-medium mt-0.5 leading-snug">
+                  Kerusakan ringan / perawatan rutin
+                </p>
+              </div>
+              <div className="absolute top-0 right-0 w-1.5 h-full bg-emerald-500" />
+            </div>
+          </div>
 
           {actionSuccess && (
             <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-3 text-xs sm:text-sm text-emerald-800 shadow-2xs">
