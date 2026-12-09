@@ -29,6 +29,7 @@ import { NetworkErrorAlert } from '@/components/NetworkErrorAlert';
 import { useAuthProtection } from '@/lib/useAuth';
 import { useLaporanList } from '@/hooks/useLaporanList';
 import { useUbahPengajuan, MAX_EDIT_PHOTOS } from '@/hooks/useUbahPengajuan';
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import { LOKASI_KAMPUS_OPTIONS } from '@/lib/laporanCampus';
 import { getThumbnailFotoUrl } from '@/lib/laporanPhoto';
 import {
@@ -78,8 +79,14 @@ function UbahPengajuanContent() {
   const [previewPhotoIndex, setPreviewPhotoIndex] = useState<number | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [deletedSuccess, setDeletedSuccess] = useState(false);
+  const [saveSuccessModal, setSaveSuccessModal] = useState<{
+    reportId: number;
+    message: string;
+  } | null>(null);
   const [hasLoadedList, setHasLoadedList] = useState(false);
   const initializedReportIdRef = useRef<number | null>(null);
+
+  useBodyScrollLock(Boolean(saveSuccessModal) || isDeleteConfirmOpen);
 
   const { isLoading: authLoading, user: authUser } = useAuthProtection();
   const currentUser = useMemo(
@@ -186,11 +193,17 @@ function UbahPengajuanContent() {
 
   const handleSave = async (e?: React.FormEvent) => {
     e?.preventDefault();
+    const reportId =
+      ubahPengajuan.state.selectedLaporan?.id_laporan ?? requestedReportId ?? 0;
     await ubahPengajuan.save(
       currentUser.nim,
       () => {
         setPreviewPhotoIndex(null);
-        router.replace('/lihat-status');
+        setSaveSuccessModal({
+          reportId,
+          message:
+            'Perubahan pengajuan laporan Anda telah berhasil disimpan dan diperbarui.',
+        });
       },
       { keepSelection: true }
     );
@@ -466,8 +479,8 @@ function UbahPengajuanContent() {
                     />
                   )}
 
-                  {/* Alert Sukses */}
-                  {ubahPengajuan.state.success && (
+                  {/* Alert Sukses (fallback jika popup ditutup tanpa redirect) */}
+                  {ubahPengajuan.state.success && !saveSuccessModal && (
                     <div
                       role="status"
                       className="flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm"
@@ -732,6 +745,70 @@ function UbahPengajuanContent() {
           </div>
         </main>
       </div>
+
+      {/* Modal Popup Notifikasi Perubahan Pengajuan Berhasil */}
+      <AnimatePresence>
+        {saveSuccessModal && (
+          <motion.div
+            key="save-success-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-success-title"
+            aria-describedby="save-success-desc"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1A1415]/55 backdrop-blur-xs"
+          >
+            <motion.div
+              key="save-success-card"
+              initial={{ opacity: 0, scale: 0.94, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 6 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-3xl bg-white border border-[#E5E0E0] shadow-2xl"
+            >
+              <div className="p-6 sm:p-7 text-center space-y-4">
+                <div className="mx-auto w-14 h-14 rounded-2xl bg-[#F2E6E7] text-[#6E0D14] flex items-center justify-center">
+                  <CheckCircle2 className="w-7 h-7" />
+                </div>
+
+                <div className="space-y-1.5">
+                  <h3
+                    id="save-success-title"
+                    className="text-lg sm:text-xl font-bold text-[#1A1415]"
+                  >
+                    Perubahan Pengajuan Berhasil!
+                  </h3>
+                  <p
+                    id="save-success-desc"
+                    className="text-sm text-[#4A4243] leading-relaxed"
+                  >
+                    {saveSuccessModal.reportId > 0
+                      ? `Perubahan pada pengajuan laporan #${saveSuccessModal.reportId} telah berhasil disimpan.`
+                      : saveSuccessModal.message}
+                  </p>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSaveSuccessModal(null);
+                      router.replace('/lihat-status');
+                    }}
+                    className="w-full min-h-[46px] inline-flex items-center justify-center px-5 py-2.5 rounded-2xl bg-[#6E0D14] hover:bg-[#7A0E16] text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    Oke
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Modal Konfirmasi Hapus Laporan */}
       <AnimatePresence>
