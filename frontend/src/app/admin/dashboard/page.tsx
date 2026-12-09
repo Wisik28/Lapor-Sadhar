@@ -49,6 +49,7 @@ import {
   ExternalLink,
   Image as ImageIcon,
   X,
+  XCircle,
   RefreshCw,
   Loader2,
   Eye,
@@ -716,6 +717,21 @@ export default function AdminDashboardPage() {
     seenReportIds,
   ]);
 
+  // Semua laporan pada periode terpilih (mencakup Terkirim, Diproses, Selesai, Ditolak)
+  // untuk kartu ringkasan 5 status khusus Admin WR, Kepala BLU, dan Kepala BPS.
+  const periodAllReports = useMemo(() => {
+    return reports.filter((item) => {
+      const [itemYear, itemMonth, itemDay] = item.tanggal.split("-");
+      const matchesDay =
+        selectedDay === "Semua" || itemDay === selectedDay;
+      const matchesMonth =
+        selectedMonth === "Semua" || itemMonth === selectedMonth;
+      const matchesYear =
+        selectedYear === "Semua" || itemYear === selectedYear;
+      return matchesDay && matchesMonth && matchesYear;
+    });
+  }, [reports, selectedDay, selectedMonth, selectedYear]);
+
   // Laporan aktif pada periode terpilih (untuk menghitung metrik KPI laporan aktif periode tersebut)
   const periodReports = useMemo(() => {
     return activeReports.filter((item) => {
@@ -752,8 +768,14 @@ export default function AdminDashboardPage() {
     setCurrentPage(1);
   };
 
-  // Ringkasan KPI Counts Laporan Aktif pada Periode yang Dipilih
-  const totalPeriodCount = periodReports.length;
+  // Ringkasan KPI Counts pada Periode yang Dipilih
+  // - Role pemantau (WR II, Kepala BLU, Kepala BPS): 5 kartu berbasis seluruh laporan periode (Terkirim, Diproses, Selesai, Ditolak)
+  // - Role operasional lainnya: 3 kartu berbasis laporan aktif periode (Terkirim, Diproses)
+  const totalActivePeriodCount = periodReports.length;
+  const totalAllPeriodCount = periodAllReports.length;
+  const summaryTotalCount = isReadOnly
+    ? totalAllPeriodCount
+    : totalActivePeriodCount;
   const terkirimCount = periodReports.filter((r) => r.status === "Terkirim").length;
   const unreadTerkirimCount = useMemo(
     () =>
@@ -763,6 +785,11 @@ export default function AdminDashboardPage() {
     [filteredReports, seenReportIds]
   );
   const diprosesCount = periodReports.filter((r) => r.status === "Diproses").length;
+  const selesaiCount = periodAllReports.filter((r) => r.status === "Selesai").length;
+  const ditolakCount = periodAllReports.filter((r) => r.status === "Ditolak").length;
+
+  const calcPercent = (count: number, total: number): number =>
+    total > 0 ? Math.round((count / total) * 100) : 0;
 
   const periodLabel = useMemo(() => {
     if (selectedDay === "Semua" && selectedMonth === "Semua" && selectedYear === "Semua") {
@@ -838,40 +865,54 @@ export default function AdminDashboardPage() {
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* 3. KARTU RINGKASAN STATUS LAPORAN AKTIF (TOTAL AKTIF + 2 STATUS) */}
+            {/* 3. KARTU RINGKASAN STATISTIK LAPORAN (5 KARTU PEMANTAU / 3 KARTU OPERASIONAL) */}
             {/* ------------------------------------------------------------- */}
             <section
-              aria-label="Kartu Ringkasan Laporan Aktif"
-              className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4"
+              aria-label={
+                isReadOnly
+                  ? "Kartu Ringkasan Statistik Laporan"
+                  : "Kartu Ringkasan Laporan Aktif"
+              }
+              className={
+                isReadOnly
+                  ? "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4"
+                  : "grid grid-cols-1 md:grid-cols-3 gap-4"
+              }
             >
-              {/* Card 1: TOTAL LAPORAN AKTIF PERIODE */}
-              <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">
-                      Total Laporan Aktif
+              {/* Card 1: TOTAL LAPORAN (5-card) / TOTAL LAPORAN AKTIF (3-card) */}
+              <div
+                className={`bg-white rounded-2xl p-4 border border-slate-200/80 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group ${
+                  isReadOnly ? "sm:col-span-2 lg:col-span-1" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider truncate">
+                      {isReadOnly ? "Total Laporan" : "Total Laporan Aktif"}
                     </p>
                     <h3 className="text-2xl sm:text-3xl font-extrabold text-gray-900 mt-1.5 tracking-tight">
-                      {totalPeriodCount}
+                      {summaryTotalCount}
                     </h3>
                   </div>
                   <div className="w-9 h-9 rounded-xl bg-gray-100 flex items-center justify-center text-gray-700 group-hover:scale-105 transition-transform shrink-0">
                     <Inbox className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between text-[11px]">
+                <div className="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-gray-400 truncate">Periode ini</span>
                   <span className="inline-flex items-center text-gray-700 font-bold shrink-0">
-                    100% Aktif
+                    {isReadOnly
+                      ? `${calcPercent(summaryTotalCount, summaryTotalCount)}%`
+                      : "100% Aktif"}
                   </span>
                 </div>
               </div>
 
               {/* Card 2: Terkirim */}
               <div className="bg-white rounded-2xl p-4 border border-blue-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-blue-600 uppercase tracking-wider truncate">
                       Terkirim
                     </p>
                     <h3 className="text-2xl sm:text-3xl font-extrabold text-blue-600 mt-1.5 tracking-tight">
@@ -882,22 +923,19 @@ export default function AdminDashboardPage() {
                     <Inbox className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-blue-50 flex items-center justify-between text-[11px]">
+                <div className="mt-3 pt-2.5 border-t border-blue-50 flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-gray-400 truncate">Belum ditangani</span>
                   <span className="inline-flex items-center text-blue-600 font-bold shrink-0">
-                    {totalPeriodCount > 0
-                      ? Math.round((terkirimCount / totalPeriodCount) * 100)
-                      : 0}
-                    %
+                    {calcPercent(terkirimCount, summaryTotalCount)}%
                   </span>
                 </div>
               </div>
 
               {/* Card 3: Diproses */}
               <div className="bg-white rounded-2xl p-4 border border-amber-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-[11px] font-bold text-amber-600 uppercase tracking-wider">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-amber-600 uppercase tracking-wider truncate">
                       Diproses
                     </p>
                     <h3 className="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-1.5 tracking-tight">
@@ -908,16 +946,64 @@ export default function AdminDashboardPage() {
                     <Wrench className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-amber-50 flex items-center justify-between text-[11px]">
+                <div className="mt-3 pt-2.5 border-t border-amber-50 flex items-center justify-between gap-2 text-[11px]">
                   <span className="text-gray-400 truncate">Teknisi</span>
                   <span className="inline-flex items-center text-amber-600 font-bold shrink-0">
-                    {totalPeriodCount > 0
-                      ? Math.round((diprosesCount / totalPeriodCount) * 100)
-                      : 0}
-                    %
+                    {calcPercent(diprosesCount, summaryTotalCount)}%
                   </span>
                 </div>
               </div>
+
+              {/* Card 4 & 5: Selesai & Ditolak (Khusus Admin WR, Kepala BLU, Kepala BPS) */}
+              {isReadOnly && (
+                <>
+                  {/* Card 4: Selesai */}
+                  <div className="bg-white rounded-2xl p-4 border border-emerald-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-emerald-600 uppercase tracking-wider truncate">
+                          Selesai
+                        </p>
+                        <h3 className="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-1.5 tracking-tight">
+                          {selesaiCount}
+                        </h3>
+                      </div>
+                      <div className="w-9 h-9 rounded-xl bg-emerald-50 flex items-center justify-center text-[#10B981] group-hover:scale-105 transition-transform shrink-0">
+                        <CheckCircle2 className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-2.5 border-t border-emerald-50 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-gray-400 truncate">Laporan tuntas</span>
+                      <span className="inline-flex items-center text-emerald-600 font-bold shrink-0">
+                        {calcPercent(selesaiCount, summaryTotalCount)}%
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Card 5: Ditolak */}
+                  <div className="bg-white rounded-2xl p-4 border border-red-100 shadow-2xs hover:shadow-xs transition-shadow relative overflow-hidden group">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-[#7A0C0C] uppercase tracking-wider truncate">
+                          Ditolak
+                        </p>
+                        <h3 className="text-2xl sm:text-3xl font-extrabold text-[#7A0C0C] mt-1.5 tracking-tight">
+                          {ditolakCount}
+                        </h3>
+                      </div>
+                      <div className="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center text-[#7A0C0C] group-hover:scale-105 transition-transform shrink-0">
+                        <XCircle className="w-4 h-4" />
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-2.5 border-t border-red-50 flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-gray-400 truncate">Tidak diproses</span>
+                      <span className="inline-flex items-center text-[#7A0C0C] font-bold shrink-0">
+                        {calcPercent(ditolakCount, summaryTotalCount)}%
+                      </span>
+                    </div>
+                  </div>
+                </>
+              )}
             </section>
 
             {/* ------------------------------------------------------------- */}

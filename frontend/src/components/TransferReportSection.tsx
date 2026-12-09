@@ -71,7 +71,7 @@ export default function TransferReportSection({
 
   if (variant === "maroon-card") {
     return (
-      <div className="rounded-xl border border-[#6E0D14]/45 border-l-4 border-l-[#6E0D14] bg-[#F6ECEC] p-6 space-y-4">
+      <div className="rounded-xl border border-[#6E0D14]/45 bg-[#F6ECEC] p-6 space-y-4">
         <div className="space-y-3">
           <div className="w-11 h-11 rounded-xl bg-[#EAD5D7] text-[#6E0D14] flex items-center justify-center shrink-0">
             <ArrowRightLeft className="w-5 h-5 stroke-[2]" />

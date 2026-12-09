@@ -19,7 +19,7 @@ import {
   ZoomIn,
   Camera,
   CalendarDays,
-  History,
+  Eye,
   Lock,
 } from 'lucide-react';
 import Sidebar from '@/components/Sidebar';
@@ -190,7 +190,7 @@ function UbahPengajuanContent() {
       currentUser.nim,
       () => {
         setPreviewPhotoIndex(null);
-        router.replace('/riwayat-laporan');
+        router.replace('/lihat-status');
       },
       { keepSelection: true }
     );
@@ -206,7 +206,7 @@ function UbahPengajuanContent() {
         setPreviewPhotoIndex(null);
         setDeletedSuccess(true);
         window.setTimeout(() => {
-          router.replace('/riwayat-laporan');
+          router.replace('/lihat-status');
         }, 1200);
       },
       { skipConfirm: true }
@@ -272,41 +272,41 @@ function UbahPengajuanContent() {
                     Laporan Berhasil Dihapus
                   </h2>
                   <p className="text-sm text-slate-500">
-                    Mengalihkan Anda kembali ke halaman Riwayat Laporan...
+                    Mengalihkan Anda kembali ke halaman Lihat Status Laporan...
                   </p>
                 </div>
                 <Link
-                  href="/riwayat-laporan"
+                  href="/lihat-status"
                   className="inline-flex min-h-[44px] items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-sm font-semibold transition-colors"
                 >
-                  <History className="w-4 h-4" />
-                  <span>Kembali ke Riwayat Laporan</span>
+                  <Eye className="w-4 h-4" />
+                  <span>Kembali ke Lihat Status Laporan</span>
                 </Link>
               </div>
             ) : requestedReportId === null ? (
-              /* State: Diakses langsung tanpa memilih laporan dari Riwayat Laporan */
+              /* State: Diakses langsung tanpa memilih laporan dari Lihat Status Laporan */
               <div className="flex-1 flex flex-col items-center justify-center text-center px-6 py-12 bg-white md:rounded-2xl md:border md:border-slate-200/80 md:shadow-xs space-y-4">
                 <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600">
                   <Edit3 className="w-7 h-7" />
                 </div>
                 <div className="space-y-1.5 max-w-md">
                   <h2 className="text-lg font-bold text-slate-900">
-                    Pilih Laporan dari Riwayat Laporan
+                    Pilih Laporan dari Lihat Status Laporan
                   </h2>
                   <p className="text-sm text-slate-500 leading-relaxed">
                     Untuk mengajukan perubahan laporan, buka menu{' '}
-                    <strong className="text-slate-700">Riwayat Laporan</strong>, klik laporan
+                    <strong className="text-slate-700">Lihat Status Laporan</strong>, klik laporan
                     yang masih berstatus{' '}
                     <strong className="text-slate-700">Terkirim</strong>, lalu tekan tombol{' '}
                     <strong className="text-slate-700">Ubah Pengajuan</strong>.
                   </p>
                 </div>
                 <Link
-                  href="/riwayat-laporan"
+                  href="/lihat-status"
                   className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-sm font-semibold shadow-sm transition-colors"
                 >
-                  <History className="w-4 h-4" />
-                  <span>Buka Riwayat Laporan</span>
+                  <Eye className="w-4 h-4" />
+                  <span>Buka Lihat Status Laporan</span>
                 </Link>
               </div>
             ) : isLoadingTarget ? (
@@ -326,11 +326,11 @@ function UbahPengajuanContent() {
                   retrying={laporanState.loading}
                 />
                 <Link
-                  href="/riwayat-laporan"
+                  href="/lihat-status"
                   className="w-full sm:w-auto self-start inline-flex min-h-[44px] items-center justify-center gap-2 px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-sm font-semibold transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Riwayat Laporan</span>
+                  <span>Kembali ke Lihat Status Laporan</span>
                 </Link>
               </div>
             ) : !targetLaporan ? (
@@ -349,11 +349,11 @@ function UbahPengajuanContent() {
                   </p>
                 </div>
                 <Link
-                  href="/riwayat-laporan"
+                  href="/lihat-status"
                   className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-sm font-semibold transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Riwayat Laporan</span>
+                  <span>Kembali ke Lihat Status Laporan</span>
                 </Link>
               </div>
             ) : !isTargetEditable ? (
@@ -388,11 +388,11 @@ function UbahPengajuanContent() {
                   </p>
                 </div>
                 <Link
-                  href="/riwayat-laporan"
+                  href="/lihat-status"
                   className="w-full sm:w-auto inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#7A0C0C] hover:bg-[#9E1B1B] text-white text-sm font-semibold transition-colors"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                  <span>Kembali ke Riwayat Laporan</span>
+                  <span>Kembali ke Lihat Status Laporan</span>
                 </Link>
               </div>
             ) : (
@@ -407,8 +407,8 @@ function UbahPengajuanContent() {
                     <div className="flex items-center gap-2.5 min-w-0">
                       <button
                         type="button"
-                        onClick={() => router.push('/riwayat-laporan')}
-                        aria-label="Kembali ke Riwayat Laporan"
+                        onClick={() => router.push('/lihat-status')}
+                        aria-label="Kembali ke Lihat Status Laporan"
                         className="w-10 h-10 -ml-1.5 rounded-xl flex items-center justify-center text-slate-600 hover:text-[#7A0C0C] hover:bg-slate-100 active:bg-slate-200 transition-colors shrink-0 cursor-pointer"
                       >
                         <ArrowLeft className="w-5 h-5" />
@@ -480,11 +480,11 @@ function UbahPengajuanContent() {
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <Link
-                          href="/riwayat-laporan"
+                          href="/lihat-status"
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
-                          <span>Ke Riwayat</span>
+                          <span>Ke Lihat Status</span>
                         </Link>
                         <button
                           type="button"
@@ -715,7 +715,7 @@ function UbahPengajuanContent() {
 
                       <button
                         type="button"
-                        onClick={() => router.push('/riwayat-laporan')}
+                        onClick={() => router.push('/lihat-status')}
                         disabled={
                           ubahPengajuan.state.saveLoading ||
                           ubahPengajuan.state.deleteLoading !== null
